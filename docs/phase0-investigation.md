@@ -1,0 +1,143 @@
+# Phase 0 investigation — `vim.ui.img` inline layout
+
+**Status:** Core inline feasibility verified by the operator in direct Ghostty (placement, scroll, off-screen hide/recreate, extmark anchoring, splits and resize). Tier 3 visual checks (concealment, virtual lines, replacement, cleanup) remain outstanding.
+**Date:** 2026-12-21
+**Environment:** Neovim 0.13.0 (`/opt/homebrew/Cellar/neovim/0.13.0`), Ghostty via tmux 3.8a (`allow-passthrough on`), LuaJIT 2.1.
+**Prototype:** `prototypes/phase0/`
+**Evidence labels:** `[SRC]` read from installed source/spec · `[TEST]` headless test with captured UI output · `[REASON]` derived from API semantics · `[UNVERIFIED]` requires a real graphics-capable terminal.
+
+---
+
+## 1. Summary
+
+`vim.ui.img` can display a PNG, reposition it without retransmitting bytes, and delete it. It has **no concept of buffers or windows**: every placement is an absolute terminal cell coordinate. Inline behaviour must therefore be produced by a display adapter that maps buffer positions to screen cells and re-places images on scroll, resize and window changes.
+
+No blocking API limitation was found. The remaining risk is visual: terminal-side behaviour with tmux, scroll redraw strategy, virtual-line spacing and cleanup must be confirmed by a person in a graphics-capable terminal. Phase 1 should not start until that check is done.
+
+---
+
+## 2. Installed API surface
+
+From `share/nvim/runtime/lua/vim/ui/img.lua` and `.../img/_kitty.lua` `[SRC]`:
+
+| Function | Verified behaviour |
+|---|---|
+| `set(bytes, opts)` | Transmits PNG bytes and creates a placement. `opts`: `row`, `col` (1-indexed), `width`, `height` (cells), `zindex`. Returns a placement id. `[SRC][TEST]` |
+| `set(id, opts)` | Reuses the stored image and placement ids, sends only a new placement command. Other opts are preserved by a forced merge. This is the flicker-free reposition path. `[SRC][TEST]` |
+| `get(id)` | Returns a deep copy of the Lua-side opts table. It does **not** query the terminal. `[SRC][TEST]` |
+| `del(id)` | Deletes the image/placements and removes the Lua state entry. Returns `false` for unknown ids. `[SRC][TEST]` |
+| `del(math.huge)` | Deletes **all** images known to the terminal and clears Lua state. `[SRC][TEST]` |
+| `_supported(opts)` | Private, blocking capability probe. Requires a UI with `stdout_tty`, rejects `Apple_Terminal`, sends a Kitty APC query. `[SRC]` |
+| `VimLeavePre` | Automatically calls `del(math.huge)`. `[SRC]` |
+
+`row`/`col` are terminal screen cells, not buffer coordinates. `[SRC]`
+
+### Raw protocol emitted `[TEST]`
+
+Captured with `img_probe.capture_start()`, which wraps `nvim_ui_send()` while preserving pass-through:
+
+1. Transmission: `ESC_G t=d,f=100,a=t,i=<img_id>,q=2,m=<0|1>;<base64> ESC\`, base64 chunked at 4096 characters.
+2. Placement: `ESC7 ESC[?25l ESC[<row>;<col>H ESC_G a=p,i=<img_id>,p=<placement_id>,C=1,q=2,c=<width>,r=<height>,z=<zindex> ESC\ ESC8 ESC[?25h`.
+3. Update: placement command only (no transmission).
+4. Delete: `ESC_G a=d,d=i,i=<img_id>,q=2 ESC\`.
+5. Delete all: `ESC_G a=d,d=A,q=2 ESC\`.
+
+The cursor is saved, moved to the absolute cell, the image is placed with `C=1` (no cursor movement), and the cursor is restored. `[SRC][TEST]`
+
+---
+
+## 3. Kitty protocol facts relevant to layout
+
+From the official graphics protocol specification `[SRC]`:
+
+- Placements are anchored to the screen cell occupied by the cursor when the placement command is received.
+- `c`/`r` scale the image into a cell rectangle; when both are set, the image is letterboxed to preserve aspect ratio.
+- Negative `z` draws under text; non-negative draws over it.
+- Reusing the same `(image id, placement id)` replaces the old placement without flicker — this is exactly what `set(id, opts)` does.
+- Images must scroll with the text when the terminal scrolls. **This does not mean they follow a buffer line**: Neovim may redraw rows instead of scrolling the terminal, so a screen-anchored image can detach from its source line. Anchoring must be recomputed explicitly.
+- The protocol provides Unicode placeholders (`U=1`) and relative placements (`P`/`Q`) designed for host applications and multiplexers. `vim.ui.img` exposes neither; using them would require bypassing the module.
+- `d=i` (lowercase) removes placements without necessarily freeing stored pixel data; `d=A` frees data but removes every image in the terminal. `vim.ui.img` exposes only these two delete forms.
+
+---
+
+## 4. Coordinate mapping
+
+`vim.fn.screenpos(win, lnum, col)` returns window-relative, 1-indexed screen cells and zeroes when the position is not visible. `nvim_win_get_position(win)` returns 0-indexed `{row, col}`. Their sum gives absolute terminal cells:
+
+```lua
+local sp = vim.fn.screenpos(win, lnum, col)
+local pos = vim.api.nvim_win_get_position(win)
+local screen_row, screen_col = pos[1] + sp.row, pos[2] + sp.col
+```
+
+Verified numerically by `tests/headless_api_test.lua` with a stubbed `screenpos()` `[TEST]`. Caveats `[UNVERIFIED]`:
+
+- `screenpos()` ignores concealment and does not account for virtual-line offsets in headless mode.
+- Wrapped lines, folds, tabline and winbar offsets need confirmation in a real window.
+- Off-screen lines return `row = 0`. The first prototype parked placements at `lines + 1`; visually this was clamped to the bottom row, so the image "glitched to the bottom". The current prototype deletes the placement instead and recreates it from cached bytes when the line is visible again.
+
+---
+
+## 5. Experiment results
+
+| Experiment | Result | Evidence |
+|---|---|---|
+| Display PNG via `set()` | Emits valid transmit + placement; visually confirmed: four-quadrant PNG renders at row 3 in direct Ghostty | `[SRC][TEST][VISUAL]` |
+| `get()` / `del()` | Copy semantics and delete commands confirmed | `[TEST]` |
+| Positioning relative to buffer | Not native; screen-relative only. Adapter mapping implemented | `[SRC][TEST][REASON]` |
+| Scroll alignment | A fixed `:ProbeShow` placement stays at its screen cell, as designed. An anchored placement now follows its source line, disappears cleanly off-screen and reappears on scroll-back. The earlier bottom-row glitch was caused by parking at row `lines + 1`; it is fixed by deletion and recreation | `[VISUAL]` operator-reported |
+| Window resize | Resizing keeps images aligned | `[VISUAL]` operator-reported |
+| Splits / two windows on one buffer | Two windows keep independent, correctly positioned images; resize preserves alignment | `[VISUAL]` operator-reported |
+| Concealment | `conceal=''` extmark created and removed without editing buffer lines | `[TEST]` for extmarks, `[UNVERIFIED]` visually |
+| Virtual-line layout | `virt_lines` extmark created/removed; buffer unchanged | `[TEST]` for extmarks, `[UNVERIFIED]` visually |
+| Replacement / cleanup | Reposition is flicker-free; byte replacement needs delete + new `set`; `VimLeavePre` deletes all | `[SRC][TEST]` |
+
+Headless checks: **47 passed, 0 failed** (`make test`). Typechecking: **no diagnostics** (`make typecheck`).
+
+---
+
+## 6. Limitations and risks
+
+1. **Visual confirmation is operator-supplied, not agent-executed.** The agent shell has no TTY. The operator confirmed in direct Ghostty that fixed PNG rendering, anchored scroll, off-screen hide/recreate, extmark anchoring, splits and resize all behave correctly. Tier 3 concealment, virtual-line, replacement and cleanup checks remain visually unverified.
+2. **tmux blocks the protocol (verified 2026-12-21).** An interactive run inside tmux reported `:ProbeSupport` = false and no image. `:ProbeDiag` reported `TERM_PROGRAM=tmux`, `TMUX` set, `stdout_tty=true`, `raw_apc_response=NO_RESPONSE`. The UI was healthy; tmux consumed the raw APC query. `allow-passthrough on` is insufficient because `vim.ui.img` does not wrap sequences in tmux's DCS passthrough format (corroborated by Kitty documentation).
+3. **Direct Ghostty answers, but rejects Neovim's query (verified 2026-12-21).** Outside tmux, `:ProbeDiag` reported `TERM_PROGRAM=ghostty`, `TMUX=nil`, `stdout_tty=true`, `supported=true`, `msg="EINVAL: invalid data"`, `raw_apc_response="\27_Gi=4242;EINVAL: invalid data"`. Ghostty 1.4.0 therefore implements the protocol; it rejects Neovim 0.13's capability query because that query sends no payload while defaulting to RGBA (`f=32`). The Kitty spec's own query example uses `s=1,v=1,f=24,t=d` with the 4-character payload `AAAA`. This is a Neovim/Ghostty compatibility quirk, not absence of graphics support, and it does not affect real PNG transmission. `vim.ui.img._supported()` returning `true` with a non-nil error message must not be treated as a clean capability result.
+4. **Delete granularity.** Only `d=i` (soft, keeps data) and `d=A` (deletes every terminal image) are exposed. Repeated render/edit cycles may leave terminal-side pixel data until quota eviction. `[SRC]`
+5. **No window/buffer identity in the API.** Cleanup on `WinClosed`, `BufWipeout` and buffer reload is entirely the plugin's responsibility.
+6. **Virtual lines vs. image height.** `r` is in cells, but virtual lines must be sized to reserve space without pushing text incorrectly. Needs visual measurement.
+7. **Off-screen placements cannot be hidden by moving them.** Off-screen coordinates are clamped to the terminal screen, so a placement parked at row `lines + 1` appears on the bottom row. The only reliable hide with this API is deletion, followed by retransmission when the line is visible again. `[VISUAL][TEST]`
+8. **Plain line numbers are unstable anchors.** Inserting lines above a diagram changes its line number; a stable extmark must be resolved on every sync. `[TEST]`
+9. **Experimental API.** `vim.ui.img` and `_supported()` are explicitly unstable; the adapter must isolate them. `[SRC]`
+10. **Terminal coverage.** The spec names Kitty-compatible terminals (Ghostty, WezTerm, Konsole, iTerm2, Warp). Capability queries and visual output differ; each must be tested separately.
+11. **Image bytes over the UI channel.** Direct transmission base64-encodes the whole PNG in 4 KiB chunks; large diagrams have measurable transmission cost. Cache/reuse matters. `[SRC]`
+
+---
+
+## 7. Recommended inline layout strategy
+
+1. **One display adapter** owns every `vim.ui.img` call, id and terminal capability check. No other module touches the API.
+2. **One shared image per diagram, one placement per window** that displays it. Store `{buf, win, anchor_extmark, placement_id, image_bytes/source_hash}` per placement. Key state by a local diagram token, not by the placement id, because placements are deleted and recreated.
+3. **Anchor at the fence start row with an extmark.** Resolve the extmark to its current buffer line on every sync, then map `(win, lnum, col)` to absolute screen cells with `screenpos()` + `nvim_win_get_position()`.
+4. **Reserve space with extmarks.** Conceal source lines with `conceal=''`; add `virt_lines` to reserve the remaining image height. Never edit the Markdown buffer.
+5. **Synchronize on events.** Re-place on `WinScrolled`, `WinResized`, `VimResized`, `CursorMoved*`, `TabEnter`; clean up on `WinClosed`, `BufWipeout`. Coalesce via `vim.schedule()` and skip unchanged coordinates.
+6. **Use `set(id, opts)` for moves** so bytes are transmitted once. When the source line is off-screen, **delete** the placement; recreating it from cached bytes on re-entry is required because moving it off-screen only clamps it to the bottom row.
+7. **Cursor-aware transitions.** On entering a block: remove placement, remove conceal and virtual lines. On leaving: re-add layout and re-place the last successful image.
+8. **Graceful degradation.** Treat a capability reply with a non-nil error message as inconclusive, and a missing reply as unsupported. Notify the user; do not substitute a backend silently.
+9. **Cache by content + renderer config** so edits that do not change a diagram never retransmit bytes.
+
+This strategy is a recommendation derived from verified API semantics, not a claim of a visually proven layout.
+
+---
+
+## 8. Unresolved questions for the operator
+
+- ~~Does a PNG render?~~ Yes, in direct Ghostty; no through tmux.
+- ~~Does the anchored image follow its source line under scroll?~~ Yes.
+- ~~Does it disappear cleanly off-screen and reappear on scroll-back?~~ Yes.
+- ~~Does resizing a window detach or misplace the image?~~ No.
+- ~~Do two windows get independent, correctly positioned images?~~ Yes.
+- Do `virt_lines` reserve enough space, and does concealment hide source cleanly at `conceallevel=2`?
+- Does byte replacement and window/buffer cleanup leave no orphaned placements?
+- Does soft deletion (`d=i`) accumulate terminal-side image data over many edits?
+- Do cursor-aware transitions flicker or move the cursor?
+
+These are covered by `docs/phase0_MANUAL.md`.

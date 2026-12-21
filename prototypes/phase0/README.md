@@ -1,0 +1,62 @@
+# Phase 0 prototype — `vim.ui.img`
+
+Self-contained investigation harness. It is not plugin code and must not be imported by `lua/mermaid/`.
+
+## Layout
+
+| File | Purpose |
+|---|---|
+| `img_probe.lua` | The only module that calls `vim.ui.img`. Capability probe, image lifecycle, coordinate mapping, sync handlers, conceal/virt-line helpers and a UI-output capture helper. Every public function has LuaCATS annotations. |
+| `minimal_init.lua` | Interactive Neovim init file. Creates an unsaved Markdown buffer and registers `:Probe*` commands. |
+| `png_fixture.py` | Standard-library PNG generator (no dependency install). |
+| `fixtures/` | Generated PNGs: 48×24 and 8×4. |
+| `tests/headless_api_test.lua` | 42 deterministic checks with `nvim_ui_send` captured, not a visual test. |
+
+## Quick start
+
+```sh
+make check                 # fixtures + headless tests + typecheck + width check
+make verify                # alias for check; NO_COLOR=1 make verify stays plain
+nvim -u prototypes/phase0/minimal_init.lua
+```
+
+Then, inside Neovim:
+
+```vim
+:ProbeSupport
+:ProbeShow 3 5
+:ProbeStatus
+:ProbeMove 10 20
+:ProbeDestroy
+```
+
+For the full experiment sequence, follow `docs/phase0_MANUAL.md`.
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `:ProbeSupport` | Query terminal graphics support via the private `_supported()` |
+| `:ProbeDiag` | Write terminal/UI/raw APC query diagnostics to `/tmp/mermaid-phase0-diag.txt` |
+| `:ProbeShow [row] [col]` | Show the 48×24 fixture at fixed absolute screen cells (rendering test only; does not follow the buffer) |
+| `:ProbeShowAt` | Anchor the fixture at the cursor's buffer line (use with `:ProbeSync` for scroll tests) |
+| `:ProbeShowSecond` | Add an independent image in the current window |
+| `:ProbeMove [row] [col]` | Reposition the primary image via `set(id, opts)` |
+| `:ProbeReplace` | Delete and recreate the primary image with the 8×4 fixture |
+| `:ProbeDestroy` / `:ProbeDestroyAll` | Delete one image / all images |
+| `:ProbeSync` | Toggle scroll, resize and window lifecycle handlers |
+| `:ProbeConceal` | Detect the Mermaid fence at the cursor and conceal exactly that block with an extmark |
+| `:ProbeVirtLines [count]` | Reserve vertical space with `virt_lines` |
+| `:ProbeCapture` / `:ProbeCaptureStop` / `:ProbeDump` | Record and inspect raw escape sequences |
+
+## Typechecking
+
+`make typecheck` runs `lua-language-server --check` with the installed Neovim runtime's LuaCATS metadata injected dynamically by `scripts/typecheck.sh`. Typechecking is a required gate alongside `make test`.
+
+## Manual wizard (opt-in)
+
+`make wizard` runs `scripts/phase0_wizard.py`, which drives the cases in `docs/phase0_MANUAL.md` without being part of `make check` or CI. The pure case catalog is `prototypes/phase0/catalog.py`, verified by `make test-wizard`. Wizard colors are enabled on a TTY unless `NO_COLOR` is set, and can be forced with `FORCE_COLOR=1`.
+
+## Important limitation
+
+The headless suite mocks UI output. It proves API semantics and emitted escape sequences; it does **not** prove that a terminal renders the image, that scrolling keeps it aligned, or that virtual lines reserve space. Those require the opt-in manual procedure in `docs/phase0_MANUAL.md`.

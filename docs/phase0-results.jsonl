@@ -1,0 +1,6 @@
+{"version":1,"timestamp":"2026-12-21T17:02:37Z","case_id":"T2.1","status":"pass","title":"Anchored image aligns to source line","tier":"layout","note":"operator-reported"}
+{"version":1,"timestamp":"2026-12-21T17:02:37Z","case_id":"T2.2","status":"pass","title":"Image follows source line; disappears off-screen and reappears without bottom-row ghost","tier":"layout","note":"operator-reported"}
+{"version":1,"timestamp":"2026-12-21T17:02:37Z","case_id":"T2.2b","status":"pass","title":"Image follows extmark anchor after lines inserted above","tier":"layout","note":"operator-reported"}
+{"version":1,"timestamp":"2026-12-21T17:02:37Z","case_id":"T2.3","status":"pass","title":"Two windows keep independent, correctly positioned images","tier":"layout","note":"operator-reported"}
+{"version":1,"timestamp":"2026-12-21T17:02:37Z","case_id":"T2.4","status":"pass","title":"Resize keeps images aligned","tier":"layout","note":"operator-reported"}
+{"version":1,"timestamp":"2026-12-21T17:02:37Z","case_id":"T1.2","status":"pass","title":"PNG renders at fixed screen position in direct Ghostty","tier":"baseline","note":"operator-reported"}
