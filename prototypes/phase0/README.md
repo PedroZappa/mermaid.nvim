@@ -57,9 +57,9 @@ For the full experiment sequence, follow `docs/phase0_MANUAL.md`.
 
 ## Manual wizards (opt-in)
 
-`make wizard` runs `scripts/phase0_wizard.py`, which drives the cases in `docs/phase0_MANUAL.md` without being part of `make check` or CI. Its pure catalog is `prototypes/phase0/catalog.py`, verified by `make test-wizard`.
+`make wizards` opens the catalog-driven selector in `scripts/menu.py` (`WIZARD=<id>` for direct launch, `ARGS` for extra arguments); `make wizard` and `make tmux-wizard` are hidden aliases for its two entries. `scripts/phase0_wizard.py` drives the cases in `docs/phase0_MANUAL.md` (pure catalog `prototypes/phase0/catalog.py`, verified by `make test-wizard`).
 
-`make tmux-wizard` runs `scripts/tmux_wizard.py` for tmux passthrough assessment (see `docs/phase0_tmux_MANUAL.md`), writing verdicts to `docs/phase0-tmux-results.jsonl`. Its pure catalog is `prototypes/phase0/tmux_catalog.py`, verified by `make test-tmux-wizard`. Neither wizard nor its launch path is part of `make check` or CI.
+`scripts/tmux_wizard.py` runs the tmux passthrough assessment (see `docs/phase0_tmux_MANUAL.md`), writing verdicts to `docs/phase0-tmux-results.jsonl` (pure catalog `prototypes/phase0/tmux_catalog.py`, verified by `make test-tmux-wizard`). The menu, its entries, and its integrity check (`make test-menu`) are never part of `make check`, `make verify` or CI.
 
 Wizard colors are enabled on a TTY unless `NO_COLOR` is set, and can be forced with `FORCE_COLOR=1`.
 

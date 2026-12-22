@@ -9,7 +9,8 @@ All 11 cases have recorded passes in `docs/phase0-tmux-results.jsonl` on Ghostty
 The opt-in wizard drives 11 escalating cases, prints each case before and after launching Neovim, embeds its numbered steps and complete command sequence at the bottom of the demo buffer, and appends JSONL verdicts to `docs/phase0-tmux-results.jsonl` (separate from the native-terminal log).
 
 ```sh
-make tmux-wizard                                   # interactive, launches Neovim per case
+make wizards                                       # catalog menu: pick or WIZARD=<id>
+make tmux-wizard                                   # hidden alias for WIZARD=tmux-wizard
 python3 scripts/tmux_wizard.py --list              # list the 11 cases
 python3 scripts/tmux_wizard.py --run --resume      # skip cases already passed
 python3 scripts/tmux_wizard.py --run --only TM1.2,TM2.4

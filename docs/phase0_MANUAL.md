@@ -9,7 +9,8 @@ All 16 cases have recorded passes in `phase0-results.jsonl` from direct Ghostty;
 An optional wizard drives these cases, prints each case before and after launching Neovim, and appends the same JSONL verdicts described below. For tmux passthrough assessment, use the separate opt-in wizard in `docs/phase0_tmux_MANUAL.md`. Each launched Neovim also includes that case's numbered steps, expected check, **complete command sequence** (including all setup commands for a fresh session), procedure reference and focused rerun command at the bottom of its demo buffer, below the diagrams so line numbers and window geometry stay unchanged. Press `G` to read them, run the commands in order, then `:q` and record the verdict. It is never part of `make check` or CI.
 
 ```sh
-make wizard                                  # interactive, launches Neovim per case
+make wizards                                 # catalog menu: pick or WIZARD=<id>
+make wizard                                  # hidden alias for WIZARD=wizard
 python3 scripts/phase0_wizard.py --list      # list the 16 cases
 python3 scripts/phase0_wizard.py --run --tier stress
 python3 scripts/phase0_wizard.py --run --only T3.1,T3.2
@@ -18,7 +19,7 @@ python3 scripts/phase0_wizard.py --run --no-launch   # operator already has Neov
 python3 scripts/phase0_wizard.py --run --results /tmp/results.jsonl
 ```
 
-Flags: `--run`, `--list`, `--only`, `--tier`, `--resume`, `--no-launch`, `--results`, `-h/--help`. `--resume` skips only cases whose latest verdict is `pass`, so failures are retried. The machine-readable catalog lives in `prototypes/phase0/catalog.py`; `make test-wizard` checks its structure (including that every case's command sequence is self-contained) without launching anything. Output is colored on a TTY; set `NO_COLOR=1` for plain output or `FORCE_COLOR=1` to force colors in a pipe.
+`make wizards` delegates to the catalog in `scripts/menu.py`; `WIZARD=<id>` selects an entry directly and `ARGS` forwards extra arguments. Flags: `--run`, `--list`, `--only`, `--tier`, `--resume`, `--no-launch`, `--results`, `-h/--help`. `--resume` skips only cases whose latest verdict is `pass`, so failures are retried. The machine-readable catalog lives in `prototypes/phase0/catalog.py`; `make test-wizard` checks its structure (including that every case's command sequence is self-contained) without launching anything. Output is colored on a TTY; set `NO_COLOR=1` for plain output or `FORCE_COLOR=1` to force colors in a pipe.
 
 ## Known environment blocker
 
