@@ -21,6 +21,7 @@ end
 local specs = {
   'tests/unit/config_spec.lua',
   'tests/unit/document_spec.lua',
+  'tests/unit/renderer_spec.lua',
 }
 for _, rel in ipairs(specs) do
   local spec = assert(loadfile(root .. '/' .. rel))()

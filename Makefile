@@ -38,8 +38,8 @@ endif
 #                                  RULES                                       #
 #==============================================================================#
 
-.PHONY: help fixtures test test-wizard test-tmux-wizard test-menu typecheck format-check \
-        check verify wizards wizard tmux-wizard
+.PHONY: help fixtures test test-integration test-wizard test-tmux-wizard test-menu \
+        typecheck format-check check verify wizards wizard tmux-wizard
 
 ##@ Help
 
@@ -66,6 +66,9 @@ test-wizard: ## Check Phase 0 wizard catalog structure without launching Neovim
 test-tmux-wizard: ## Check tmux wizard catalog structure without launching Neovim
 	PYTHONPATH=prototypes/phase0 $(PYTHON) -m unittest discover -s prototypes/phase0/tests -p 'test_tmux_wizard.py'
 
+test-integration: ## Run real mmdc async rendering checks
+	$(NVIM) --headless --clean -u NONE -c 'luafile tests/run_integration.lua' -c 'qa!'
+
 test-menu: ## Check wizard menu catalog integrity without launching anything
 	PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p 'test_menu.py'
 
@@ -80,7 +83,7 @@ format-check: ## Check source line width
 check: test typecheck format-check ## Run full local gate
 	@echo "$(GRN)check: OK$(D)"
 
-verify: check ## Alias for the full local gate
+verify: check test-integration ## Run local gate plus real renderer integration checks
 
 ##@ Interactive menus
 
