@@ -1,0 +1,73 @@
+*mermaid.txt*  Inline Mermaid diagrams for Markdown buffers
+
+Author: mermaid.nvim contributors
+Status: Phase 1 in progress; see README.md and SPEC.md.
+
+==============================================================================
+INTRODUCTION                                              *mermaid-intro*
+
+mermaid.nvim renders Mermaid fenced code blocks inside the original Markdown
+buffer using Neovim 0.13+'s experimental |vim.ui.img| API and the official
+Mermaid CLI (`mmdc`). Rendering never modifies the Markdown document.
+
+Phase 0 verified inline image placement, scrolling, resize, splits, tmux DCS
+passthrough, concealment, virtual lines, byte replacement and cleanup.
+Configuration validation and Markdown block discovery are implemented;
+`mmdc` rendering and inline display are not yet wired up.
+
+==============================================================================
+REQUIREMENTS                                              *mermaid-requirements*
+
+- Neovim 0.13+ with `vim.ui.img`.
+- A Kitty-graphics-capable terminal (Ghostty verified).
+- `mmdc` on `PATH` for rendering.
+- Inside tmux 3.3+: `set -g allow-passthrough on`. Bare `vim.ui.img` escapes
+  are consumed by tmux; the display adapter wraps them in DCS passthrough.
+
+==============================================================================
+SETUP                                                     *mermaid-setup*
+
+Call |mermaid.setup| from your init.lua:
+
+>lua
+  require('mermaid').setup({
+    render = { executable = 'mmdc', debounce_ms = 300 },
+  })
+<
+
+`require('mermaid').get_config()` returns the active configuration or defaults
+when setup has not been called. Invalid options raise an error naming the
+offending option.
+
+==============================================================================
+CONFIGURATION                                             *mermaid-config*
+
+Defaults (see |mermaid.setup|):
+
+  enabled                       boolean   default true
+  render.executable             string    default 'mmdc'
+  render.debounce_ms            integer   default 300 (>= 0)
+  render.concurrency            integer   default 2 (>= 1)
+  render.theme                  string    default 'default'
+  render.background             string    default 'transparent'
+  display.enabled               boolean   default true
+  display.max_width             integer?  default nil (>= 1)
+  display.max_height            integer?  default nil (>= 1)
+  display.alignment             string    'center' | 'left' | 'right'
+  editing.mode                  string    default 'hybrid'
+  editing.reveal_on_cursor      boolean   default true
+  cache.enabled                 boolean   default true
+  cache.max_size_mb             integer   default 256 (>= 1)
+  diagnostics.enabled           boolean   default true
+
+Unknown options and values outside the stated types or ranges are rejected.
+
+==============================================================================
+DOCUMENT DISCOVERY                                        *mermaid-document*
+
+`require('mermaid.document').find(buf)` returns ordered Mermaid fenced blocks
+with stable `id`, 0-indexed `start_row`/`end_row`, `source`, `hash`,
+`incomplete`, `fence_char` and `fence_len` fields. It uses Tree-sitter Markdown
+when available and falls back to a conservative scanner that supports
+backtick/tilde fences, variable lengths, optional metadata, multiple blocks and
+incomplete blocks during editing. Mermaid text outside fenced blocks is ignored.

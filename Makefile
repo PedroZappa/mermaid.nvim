@@ -56,8 +56,9 @@ help: ## Display this help page
 fixtures: ## Generate deterministic PNG fixtures
 	$(PYTHON) prototypes/phase0/png_fixture.py
 
-test: fixtures ## Run headless vim.ui.img API checks
+test: fixtures ## Run headless API and plugin unit checks
 	$(NVIM) --headless --clean -u NONE -c 'luafile prototypes/phase0/tests/headless_api_test.lua' -c 'qa!'
+	$(NVIM) --headless --clean -u NONE -c 'luafile tests/run_unit.lua' -c 'qa!'
 
 test-wizard: ## Check Phase 0 wizard catalog structure without launching Neovim
 	PYTHONPATH=prototypes/phase0 $(PYTHON) -m unittest discover -s prototypes/phase0/tests -p 'test_phase0_wizard.py'
