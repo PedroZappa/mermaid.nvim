@@ -8,11 +8,18 @@ These tests never launch Neovim. Run with::
 
 from __future__ import annotations
 
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import catalog
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "scripts"))
+import phase0_wizard  # noqa: E402
 
 
 class CatalogStructureTests(unittest.TestCase):
@@ -46,12 +53,18 @@ class CatalogStructureTests(unittest.TestCase):
 class CatalogHelperTests(unittest.TestCase):
     """Assert rendering, fixtures, verdicts and result logging."""
 
-    def test_render_includes_steps_and_commands(self) -> None:
-        case = catalog.CASES[0]
-        rendered = case.render()
-        self.assertIn(case.case_id, rendered)
-        self.assertIn("1. ", rendered)
-        self.assertIn(case.commands[0], rendered)
+    def test_render_includes_complete_command_sequence(self) -> None:
+        for case in catalog.CASES:
+            with self.subTest(case=case.case_id):
+                rendered = case.render()
+                self.assertIn(f"CASE {case.case_id} — {case.title}", rendered)
+                self.assertIn("Manual test sequence:", rendered)
+                self.assertIn("1. ", rendered)
+                self.assertIn("Commands to run in this Neovim buffer:", rendered)
+                command_lines = [f"  {command}" for command in case.commands]
+                self.assertIn("\n".join(command_lines), rendered)
+                self.assertIn("Full procedure: docs/phase0_MANUAL.md", rendered)
+                self.assertIn(f"--only {case.case_id}", rendered)
 
     def test_fixture_is_self_contained(self) -> None:
         case = catalog.CASES[0]
@@ -59,9 +72,23 @@ class CatalogHelperTests(unittest.TestCase):
             path = case.write_fixture(Path(directory))
             text = path.read_text(encoding="utf-8")
         self.assertEqual(path.name, f"{case.case_id}.txt")
-        self.assertIn("Steps:", text)
-        self.assertIn("Repeatable commands", text)
-        self.assertIn(case.commands[0], text)
+        self.assertEqual(text, case.render() + "\n")
+
+    def test_dependent_cases_include_setup_commands(self) -> None:
+        dependent = (":ProbeMove", ":ProbeDestroy", ":ProbeStatus", ":ProbeVirtLines",
+                     ":ProbeReplace", ":ProbeSync", "<C-d>", ":vertical resize", ":q")
+        for case in catalog.CASES:
+            with self.subTest(case=case.case_id):
+                needs_setup = any(cmd.startswith(dependent) for cmd in case.commands)
+                if needs_setup:
+                    self.assertTrue(
+                        any(cmd.startswith(":ProbeShow") for cmd in case.commands),
+                        "case relies on state from a previous Neovim session",
+                    )
+                    self.assertLess(
+                        next(i for i, cmd in enumerate(case.commands) if cmd.startswith(":ProbeShow")),
+                        next(i for i, cmd in enumerate(case.commands) if cmd.startswith(dependent)),
+                    )
 
     def test_parse_verdict_aliases(self) -> None:
         expected = {
@@ -93,18 +120,42 @@ class CatalogHelperTests(unittest.TestCase):
             catalog.make_result(case, "unknown")
 
     def test_results_log_and_resume(self) -> None:
-        case = catalog.CASES[0]
+        passed_case = catalog.CASES[0]
+        failed_case = catalog.CASES[2]
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "results.jsonl"
-            catalog.append_result(path, catalog.make_result(case, "pass", "ok"))
-            self.assertEqual(catalog.recorded_case_ids(path), {case.case_id})
-            self.assertNotIn(case, catalog.select_cases(resume_path=path))
+            catalog.append_result(path, catalog.make_result(passed_case, "pass", "ok"))
+            catalog.append_result(path, catalog.make_result(failed_case, "fail", "no image"))
+            self.assertEqual(catalog.passed_case_ids(path), {passed_case.case_id})
+            remaining = catalog.select_cases(resume_path=path)
+            self.assertNotIn(passed_case, remaining)
+            self.assertIn(failed_case, remaining)
 
     def test_only_and_tier_filters(self) -> None:
         case = catalog.CASES[-1]
         self.assertEqual(catalog.select_cases(only=[case.case_id]), (case,))
         tiers = {selected.tier for selected in catalog.select_cases(tier="layout")}
         self.assertEqual(tiers, {"layout"})
+
+    def test_fixture_has_no_code_fences(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            for case in catalog.CASES:
+                with self.subTest(case=case.case_id):
+                    text = case.write_fixture(Path(directory)).read_text(encoding="utf-8")
+                    self.assertNotIn("```", text)
+                    self.assertNotIn("~~~", text)
+
+    def test_launch_neovim_passes_case_fixture(self) -> None:
+        fixture = Path("/tmp/mermaid-phase0-wizard/T3.1.txt")
+        with patch.object(phase0_wizard.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+            status = phase0_wizard.launch_neovim(fixture)
+        self.assertEqual(status, 0)
+        run.assert_called_once()
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[:2], ["nvim", "-u"])
+        self.assertEqual(Path(argv[2]), phase0_wizard.INIT_FILE)
+        self.assertEqual(run.call_args.kwargs["cwd"], phase0_wizard.ROOT)
+        self.assertEqual(run.call_args.kwargs["env"]["MERMAID_PHASE0_CASE_FILE"], str(fixture))
 
 
 if __name__ == "__main__":

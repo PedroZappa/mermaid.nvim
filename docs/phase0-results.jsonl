@@ -4,3 +4,22 @@
 {"version":1,"timestamp":"2026-12-21T17:02:37Z","case_id":"T2.3","status":"pass","title":"Two windows keep independent, correctly positioned images","tier":"layout","note":"operator-reported"}
 {"version":1,"timestamp":"2026-12-21T17:02:37Z","case_id":"T2.4","status":"pass","title":"Resize keeps images aligned","tier":"layout","note":"operator-reported"}
 {"version":1,"timestamp":"2026-12-21T17:02:37Z","case_id":"T1.2","status":"pass","title":"PNG renders at fixed screen position in direct Ghostty","tier":"baseline","note":"operator-reported"}
+{"version": 1, "timestamp": "2026-12-22T07:48:11.871496Z", "case_id": "T1.1", "status": "pass", "title": "Terminal graphics capability", "tier": "baseline"}
+{"version": 1, "timestamp": "2026-12-22T07:49:32.168099Z", "case_id": "T1.3", "status": "fail", "title": "Tracked image status", "tier": "baseline", "note": "no image was rendered"}
+{"version": 1, "timestamp": "2026-12-22T07:55:18.527363Z", "case_id": "T1.1", "status": "pass", "title": "Terminal graphics capability", "tier": "baseline"}
+{"version": 1, "timestamp": "2026-12-22T07:56:38.961446Z", "case_id": "T1.2", "status": "fail", "title": "PNG renders at a fixed screen position", "tier": "baseline", "note": "the image is being rendered on the row 3 but it is renderes on column 0"}
+{"version": 1, "timestamp": "2026-12-22T08:00:03.489815Z", "case_id": "T1.1", "status": "pass", "title": "Terminal graphics capability", "tier": "baseline"}
+{"version": 1, "timestamp": "2026-12-22T08:01:48.297379Z", "case_id": "T1.2", "status": "fail", "title": "PNG renders at a fixed screen position", "tier": "baseline", "note": "still rendering on row 3 column 0"}
+{"version": 1, "timestamp": "2026-12-22T08:05:55.620395Z", "case_id": "T1.2", "status": "pass", "title": "PNG renders at a fixed screen position", "tier": "baseline"}
+{"version": 1, "timestamp": "2026-12-22T09:32:55.739397Z", "case_id": "T1.2", "status": "pass", "title": "PNG renders at a fixed screen position", "tier": "baseline"}
+{"version": 1, "timestamp": "2026-12-22T09:41:40.855456Z", "case_id": "T1.3", "status": "pass", "title": "Tracked image status", "tier": "baseline"}
+{"version": 1, "timestamp": "2026-12-22T09:42:09.593593Z", "case_id": "T1.4", "status": "pass", "title": "Flicker-free repositioning", "tier": "baseline"}
+{"version": 1, "timestamp": "2026-12-22T09:42:46.069811Z", "case_id": "T1.5", "status": "pass", "title": "Single image deletion", "tier": "baseline"}
+{"version": 1, "timestamp": "2026-12-22T09:43:28.932765Z", "case_id": "T2.5", "status": "pass", "title": "Terminal window resize", "tier": "layout"}
+{"version": 1, "timestamp": "2026-12-22T09:48:19.747402Z", "case_id": "T3.1", "status": "pass", "title": "Mermaid source concealment", "tier": "stress"}
+{"version": 1, "timestamp": "2026-12-22T09:50:26.518410Z", "case_id": "T3.2", "status": "pass", "title": "Virtual-line space reservation", "tier": "stress"}
+{"version": 1, "timestamp": "2026-12-22T09:52:06.577425Z", "case_id": "T3.3", "status": "pass", "title": "Image byte replacement", "tier": "stress"}
+{"version": 1, "timestamp": "2026-12-22T09:53:10.728584Z", "case_id": "T3.4", "status": "pass", "title": "Destroy all and exit", "tier": "stress"}
+{"version": 1, "timestamp": "2026-12-22T09:54:43.784863Z", "case_id": "T3.5", "status": "fail", "title": "Window close cleanup", "tier": "stress", "note": "there was a misplaced image to the right of the terminal almost comploetly out of screen once I did the vsplit, the original image was moved into the edge of the right side of the terminal"}
+{"version": 1, "timestamp": "2026-12-22T09:59:44.429945Z", "case_id": "T3.5", "status": "fail", "title": "Window close cleanup", "tier": "stress", "note": "again, on vsplit the image got moved to the far right end of the terminal"}
+{"version": 1, "timestamp": "2026-12-22T10:04:55.475509Z", "case_id": "T3.5", "status": "pass", "title": "Window close cleanup", "tier": "stress"}

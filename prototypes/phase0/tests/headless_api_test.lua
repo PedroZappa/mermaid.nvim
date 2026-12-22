@@ -136,12 +136,11 @@ local function with_screenpos(fake_row, fake_col, fn)
   return unpack(results, 2)
 end
 
-local win_pos = api.nvim_win_get_position(0)
 local row, col = with_screenpos(4, 3, function()
   return probe.screen_position(0, 3, 2)
 end)
-expect('screen_position adds window offset to screenpos', row == win_pos[1] + 4 and col == win_pos[2] + 3,
-  string.format('row=%s col=%s win_pos=%s', tostring(row), tostring(col), vim.inspect(win_pos)))
+expect('screen_position returns absolute screenpos', row == 4 and col == 3,
+  string.format('row=%s col=%s', tostring(row), tostring(col)))
 expect('visible screenpos reports visible', with_screenpos(4, 3, function() return probe.is_visible(0, 3) end) == true)
 expect(
   'zero screenpos reports not visible',
@@ -186,6 +185,28 @@ expect('re-entry retransmits and places', #revive_seqs == 2
   and revive_seqs[2]:find('\027[' .. row .. ';' .. col .. 'H', 1, true) ~= nil, vim.inspect(revive_seqs))
 expect('re-entry clears hidden flag', probe.state.images[token].hidden == false)
 
+-- Regression: screenpos() already includes the window offset. On a vertical
+-- split, adding nvim_win_get_position() pushed the placement past the right
+-- edge of the terminal, which caused T3.5 to fail repeatedly.
+local left_win = api.nvim_get_current_win()
+vim.cmd('vsplit')
+local split_sp = vim.fn.screenpos(left_win, 3, 1)
+local split_row, split_col = probe.screen_position(left_win, 3, 1)
+expect('split screen_position does not double-count window offset',
+  split_sp.row >= 1 and split_row == split_sp.row and split_col == split_sp.col
+  and split_col <= vim.o.columns,
+  string.format('win_pos=%s screenpos=%s computed=(%s,%s)',
+    vim.inspect(api.nvim_win_get_position(left_win)), vim.inspect(split_sp),
+    tostring(split_row), tostring(split_col)))
+local split_seqs = capture(function()
+  probe.place_at_buffer(token, left_win, 3, 1)
+end)
+expect('split placement emits exact screenpos column',
+  split_seqs[1]:find('\027[' .. split_row .. ';' .. split_col .. 'H', 1, true) ~= nil,
+  split_seqs[1])
+api.nvim_set_current_win(left_win)
+vim.cmd('only')
+
 local anchor_buf = api.nvim_create_buf(false, true)
 api.nvim_buf_set_lines(anchor_buf, 0, -1, false, { 'a', 'b', 'c' })
 local anchor_id = probe.create_anchor(anchor_buf, 2)
@@ -210,6 +231,86 @@ expect('conceal extmark ends at row 3 (exclusive)', conceal[3].end_row == 3, vim
 probe.remove_extmark(buf, conceal_id)
 probe.remove_extmark(buf, virt_id)
 expect('extmarks are removable', #api.nvim_buf_get_extmarks(buf, probe.namespace(), 0, -1, {}) == 0)
+
+-- The wizard passes its per-case fixture so the steps appear inside the demo
+-- buffer in Neovim, appended below the diagrams to keep line numbers stable.
+local notes_path = vim.fn.tempname() .. '.txt'
+local notes_file = assert(io.open(notes_path, 'w'))
+notes_file:write(table.concat({
+  'CASE T9.9 — notes',
+  'Tier: baseline (complexity 99)',
+  'Expected: One tracked image.',
+  '',
+  'Manual test sequence:',
+  '  1. Run :ProbeShow 3 5.',
+  '  2. Run :ProbeStatus.',
+  '',
+  'Commands to run in this Neovim buffer:',
+  '  :ProbeShow 3 5',
+  '  :ProbeStatus',
+  '',
+  'Full procedure: docs/phase0_MANUAL.md',
+  'Return with :q when done, then record the verdict in the wizard.',
+  'Rerun this case: python3 scripts/phase0_wizard.py --run --only T9.9',
+  '',
+}, '\n'))
+notes_file:close()
+vim.env.MERMAID_PHASE0_CASE_FILE = notes_path
+dofile(phase0 .. '/minimal_init.lua')
+vim.env.MERMAID_PHASE0_CASE_FILE = nil
+os.remove(notes_path)
+local demo_lines = api.nvim_buf_get_lines(api.nvim_get_current_buf(), 0, -1, false)
+expect('case notes preserve the first 18 demo lines',
+  #demo_lines > 18
+  and demo_lines[1] == '# Phase 0 demo'
+  and demo_lines[5] == '```mermaid'
+  and demo_lines[18] == 'Trailing paragraph below the diagrams.',
+  vim.inspect(demo_lines))
+expect('case notes appear inside the Neovim buffer',
+  demo_lines[19] == ''
+  and demo_lines[20] == '--- Wizard case steps ---'
+  and demo_lines[21] == 'CASE T9.9 — notes'
+  and demo_lines[#demo_lines] == 'Rerun this case: python3 scripts/phase0_wizard.py --run --only T9.9',
+  vim.inspect(demo_lines))
+local notes_start = 21
+local command_header = vim.fn.index(demo_lines, 'Commands to run in this Neovim buffer:') + 1
+expect('complete command sequence appears inside the Neovim buffer',
+  command_header > notes_start
+  and demo_lines[command_header + 1] == '  :ProbeShow 3 5'
+  and demo_lines[command_header + 2] == '  :ProbeStatus',
+  vim.inspect(vim.list_slice(demo_lines, command_header - 1, command_header + 4)))
+
+local diag_path = '/tmp/mermaid-phase0-placement.txt'
+vim.cmd('ProbeShow 3 5')
+local diag_file = assert(io.open(diag_path, 'r'))
+local diag_text = diag_file:read('*a')
+diag_file:close()
+os.remove(diag_path)
+expect('fixed placement diagnostics record requested and emitted column',
+  diag_text:find('requested row=3 col=5', 1, true) ~= nil
+  and diag_text:find('col = 5', 1, true) ~= nil
+  and diag_text:find('\\27%[3;5H', 1) ~= nil,
+  diag_text)
+
+local win_diag_path = '/tmp/mermaid-phase0-windows.txt'
+vim.cmd('vsplit')
+vim.cmd('ProbeWinDiag')
+local win_file = assert(io.open(win_diag_path, 'r'))
+local win_text = win_file:read('*a')
+win_file:close()
+os.remove(win_diag_path)
+vim.cmd('only')
+local win_count = 0
+for _, line in ipairs(vim.split(win_text, '\n')) do
+  if vim.startswith(line, 'win=') then
+    win_count = win_count + 1
+  end
+end
+expect('split window diagnostics record both windows and placements',
+  win_count == 2
+  and win_text:find('columns=', 1, true) ~= nil
+  and win_text:find('screen=', 1, true) ~= nil,
+  win_text)
 
 img.del(math.huge)
 print(string.format('\nPhase 0 headless checks: %d passed, %d failed, %d total', checks - failures, failures, checks))

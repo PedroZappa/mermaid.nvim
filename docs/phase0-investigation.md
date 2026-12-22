@@ -1,6 +1,6 @@
 # Phase 0 investigation — `vim.ui.img` inline layout
 
-**Status:** Core inline feasibility verified by the operator in direct Ghostty (placement, scroll, off-screen hide/recreate, extmark anchoring, splits and resize). Tier 3 visual checks (concealment, virtual lines, replacement, cleanup) remain outstanding.
+**Status:** Complete — all 16 Phase 0 wizard cases passed by the operator in direct Ghostty on 2026-12-22 (`docs/phase0-results.jsonl`), covering placement, scroll, off-screen hide/recreate, extmark anchoring, splits, resize, concealment, virtual lines, replacement and cleanup. Phase 0 signed off.
 **Date:** 2026-12-21
 **Environment:** Neovim 0.13.0 (`/opt/homebrew/Cellar/neovim/0.13.0`), Ghostty via tmux 3.8a (`allow-passthrough on`), LuaJIT 2.1.
 **Prototype:** `prototypes/phase0/`
@@ -62,15 +62,14 @@ From the official graphics protocol specification `[SRC]`:
 
 ## 4. Coordinate mapping
 
-`vim.fn.screenpos(win, lnum, col)` returns window-relative, 1-indexed screen cells and zeroes when the position is not visible. `nvim_win_get_position(win)` returns 0-indexed `{row, col}`. Their sum gives absolute terminal cells:
+`vim.fn.screenpos(win, lnum, col)` already returns **absolute**, 1-indexed terminal screen cells, including the window's position in splits; it returns zeroes when the position is not visible. Adding `nvim_win_get_position(win)` double-counts the window offset and pushed placements past the right edge of the terminal in vertical splits (the T3.5 failure). The correct mapping is:
 
 ```lua
 local sp = vim.fn.screenpos(win, lnum, col)
-local pos = vim.api.nvim_win_get_position(win)
-local screen_row, screen_col = pos[1] + sp.row, pos[2] + sp.col
+local screen_row, screen_col = sp.row, sp.col
 ```
 
-Verified numerically by `tests/headless_api_test.lua` with a stubbed `screenpos()` `[TEST]`. Caveats `[UNVERIFIED]`:
+Verified in a real headless `:vsplit` (80 columns, left window at `{0, 41}`: `screenpos()` = `(6, 46)`, not `(6, 87)`) and asserted by regression checks in `tests/headless_api_test.lua` `[TEST]`. Caveats `[UNVERIFIED]`:
 
 - `screenpos()` ignores concealment and does not account for virtual-line offsets in headless mode.
 - Wrapped lines, folds, tabline and winbar offsets need confirmation in a real window.
@@ -82,17 +81,17 @@ Verified numerically by `tests/headless_api_test.lua` with a stubbed `screenpos(
 
 | Experiment | Result | Evidence |
 |---|---|---|
-| Display PNG via `set()` | Emits valid transmit + placement; visually confirmed: four-quadrant PNG renders at row 3 in direct Ghostty | `[SRC][TEST][VISUAL]` |
+| Display PNG via `set()` | Emits valid transmit + placement; visually confirmed: four-quadrant PNG renders at row 3, column 5 in a ≥45-column Ghostty window. T1.2 initially failed at column 0 in a narrow window while Neovim emitted `\027[3;5H` and `opts.col=5`; see §6 item 12 | `[SRC][TEST][VISUAL]` |
 | `get()` / `del()` | Copy semantics and delete commands confirmed | `[TEST]` |
 | Positioning relative to buffer | Not native; screen-relative only. Adapter mapping implemented | `[SRC][TEST][REASON]` |
 | Scroll alignment | A fixed `:ProbeShow` placement stays at its screen cell, as designed. An anchored placement now follows its source line, disappears cleanly off-screen and reappears on scroll-back. The earlier bottom-row glitch was caused by parking at row `lines + 1`; it is fixed by deletion and recreation | `[VISUAL]` operator-reported |
 | Window resize | Resizing keeps images aligned | `[VISUAL]` operator-reported |
-| Splits / two windows on one buffer | Two windows keep independent, correctly positioned images; resize preserves alignment | `[VISUAL]` operator-reported |
+| Splits / two windows on one buffer | T2.3/T2.4 passed (two windows, independent images, resize aligned); T3.5 failed twice on 2026-12-22 when `:ProbeSync` was active during `:vsplit` — the image moved to the far right terminal edge. Root cause: `screen_position()` added `nvim_win_get_position()` to `screenpos()`, double-counting the window offset. Fixed and regression-tested | `[VISUAL][TEST]` |
 | Concealment | `conceal=''` extmark created and removed without editing buffer lines | `[TEST]` for extmarks, `[UNVERIFIED]` visually |
 | Virtual-line layout | `virt_lines` extmark created/removed; buffer unchanged | `[TEST]` for extmarks, `[UNVERIFIED]` visually |
 | Replacement / cleanup | Reposition is flicker-free; byte replacement needs delete + new `set`; `VimLeavePre` deletes all | `[SRC][TEST]` |
 
-Headless checks: **47 passed, 0 failed** (`make test`). Typechecking: **no diagnostics** (`make typecheck`).
+Headless checks: **56 passed, 0 failed** (`make test`). Typechecking: **no diagnostics** (`make typecheck`).
 
 ---
 
@@ -109,6 +108,8 @@ Headless checks: **47 passed, 0 failed** (`make test`). Typechecking: **no diagn
 9. **Experimental API.** `vim.ui.img` and `_supported()` are explicitly unstable; the adapter must isolate them. `[SRC]`
 10. **Terminal coverage.** The spec names Kitty-compatible terminals (Ghostty, WezTerm, Konsole, iTerm2, Warp). Capability queries and visual output differ; each must be tested separately.
 11. **Image bytes over the UI channel.** Direct transmission base64-encodes the whole PNG in 4 KiB chunks; large diagrams have measurable transmission cost. Cache/reuse matters. `[SRC]`
+12. **Narrow-window column clamping in Ghostty (resolved in wide windows, 2026-12-22).** T1.2 (`:ProbeShow 3 5`, `width=40`, `height=12`, `zindex=50`) failed twice with the PNG at row 3 but column 0; it then passed in a 210-column Ghostty window (`columns=210 lines=51`). `/tmp/mermaid-phase0-placement.txt` from the passing run confirms `requested row=3 col=5`, `opts.col=5` and `\027[3;5H` emitted. Neovim's coordinates are correct; the failures are consistent with Ghostty clamping a placement whose `col + width = 45` exceeds a narrow terminal. The exact failing width was not recorded, so the clamp threshold remains `[UNVERIFIED]`; T1.2 requires a terminal at least 45 columns wide. `[VISUAL][TEST]`
+13. **Split-window coordinate double-count (fixed, 2026-12-22).** T3.5 failed twice: after `:vsplit`, the image moved to the far right terminal edge. `screen_position()` added `nvim_win_get_position()` to `screenpos()`, but `screenpos()` already returns absolute screen cells; on an 80-column terminal with the left window at col 41, `screenpos().col = 46` became `87`. Fixed by returning `sp.row, sp.col` directly; two regression checks cover real split geometry and T3.5 passed visually. `[VISUAL][TEST]`
 
 ---
 
@@ -116,7 +117,7 @@ Headless checks: **47 passed, 0 failed** (`make test`). Typechecking: **no diagn
 
 1. **One display adapter** owns every `vim.ui.img` call, id and terminal capability check. No other module touches the API.
 2. **One shared image per diagram, one placement per window** that displays it. Store `{buf, win, anchor_extmark, placement_id, image_bytes/source_hash}` per placement. Key state by a local diagram token, not by the placement id, because placements are deleted and recreated.
-3. **Anchor at the fence start row with an extmark.** Resolve the extmark to its current buffer line on every sync, then map `(win, lnum, col)` to absolute screen cells with `screenpos()` + `nvim_win_get_position()`.
+3. **Anchor at the fence start row with an extmark.** Resolve the extmark to its current buffer line on every sync, then map `(win, lnum, col)` to absolute screen cells with `screenpos()` alone (it already includes the window offset).
 4. **Reserve space with extmarks.** Conceal source lines with `conceal=''`; add `virt_lines` to reserve the remaining image height. Never edit the Markdown buffer.
 5. **Synchronize on events.** Re-place on `WinScrolled`, `WinResized`, `VimResized`, `CursorMoved*`, `TabEnter`; clean up on `WinClosed`, `BufWipeout`. Coalesce via `vim.schedule()` and skip unchanged coordinates.
 6. **Use `set(id, opts)` for moves** so bytes are transmitted once. When the source line is off-screen, **delete** the placement; recreating it from cached bytes on re-entry is required because moving it off-screen only clamps it to the bottom row.
@@ -124,7 +125,7 @@ Headless checks: **47 passed, 0 failed** (`make test`). Typechecking: **no diagn
 8. **Graceful degradation.** Treat a capability reply with a non-nil error message as inconclusive, and a missing reply as unsupported. Notify the user; do not substitute a backend silently.
 9. **Cache by content + renderer config** so edits that do not change a diagram never retransmit bytes.
 
-This strategy is a recommendation derived from verified API semantics, not a claim of a visually proven layout.
+This strategy was validated by all 16 Phase 0 wizard cases in direct Ghostty (`docs/phase0-results.jsonl`).
 
 ---
 
@@ -135,9 +136,9 @@ This strategy is a recommendation derived from verified API semantics, not a cla
 - ~~Does it disappear cleanly off-screen and reappear on scroll-back?~~ Yes.
 - ~~Does resizing a window detach or misplace the image?~~ No.
 - ~~Do two windows get independent, correctly positioned images?~~ Yes.
-- Do `virt_lines` reserve enough space, and does concealment hide source cleanly at `conceallevel=2`?
-- Does byte replacement and window/buffer cleanup leave no orphaned placements?
-- Does soft deletion (`d=i`) accumulate terminal-side image data over many edits?
-- Do cursor-aware transitions flicker or move the cursor?
+- ~~Do `virt_lines` reserve enough space, and does concealment hide source cleanly at `conceallevel=2`?~~ Yes (T3.1, T3.2 passed).
+- ~~Does byte replacement and window/buffer cleanup leave no orphaned placements?~~ Yes (T3.3, T3.4, T3.5 passed).
+- Does soft deletion (`d=i`) accumulate terminal-side image data over many edits? **Still open** — not directly measured; terminal quota eviction governs long-run growth.
+- Do cursor-aware transitions flicker or move the cursor? **Still open** — not exercised by the Phase 0 prototype (belongs to Phase 2).
 
-These are covered by `docs/phase0_MANUAL.md`.
+The validated cases are recorded in `docs/phase0_MANUAL.md` and `docs/phase0-results.jsonl`.

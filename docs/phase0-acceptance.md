@@ -2,7 +2,7 @@
 
 **Milestone:** Phase 0 — API and layout feasibility
 **Date:** 2026-12-21
-**Decision:** **Core exit criterion met — reliable inline placement demonstrated in direct Ghostty. Tier 3 visual checks (concealment, virtual lines, replacement, cleanup) remain before full Phase 0 sign-off.**
+**Decision:** **Phase 0 complete — all 16 wizard cases passed by the operator in direct Ghostty on 2026-12-22 (`docs/phase0-results.jsonl`). Reliable inline placement, scroll, resize, splits, concealment, virtual lines, replacement and cleanup are demonstrated.**
 
 ---
 
@@ -27,7 +27,7 @@ The SPEC §14 exit criterion is therefore met. The remaining work is the Tier 3 
 | Deliverable | Location | Status |
 |---|---|---|
 | Minimal reproducible prototype | `prototypes/phase0/img_probe.lua`, `minimal_init.lua`, `png_fixture.py` | Complete |
-| Deterministic API test suite | `prototypes/phase0/tests/headless_api_test.lua` | Complete, 42/42 passing |
+| Deterministic API test suite | `prototypes/phase0/tests/headless_api_test.lua` | Complete, 56/56 passing |
 | Typecheck gate | `scripts/typecheck.sh`, `Makefile` | Complete, no diagnostics |
 | Engineering investigation report | `docs/phase0-investigation.md` | Complete |
 | Recommended layout strategy | `docs/phase0-investigation.md` §7 | Complete |
@@ -42,15 +42,16 @@ No plugin modules were created under `lua/`. No Mermaid CLI integration was impl
 
 Commands run from the repository root:
 
-- `make test` — generated PNG fixtures and ran all 42 headless checks. All passed.
+- `make test` — generated PNG fixtures and ran all 56 headless checks. All passed.
   - Verified: API shape, emitted escape sequences, opts copy semantics, in-place repositioning, deletion commands, id validation, coordinate arithmetic with stubbed `screenpos()`, extmark concealment and virtual lines without buffer modification.
-- `make typecheck` — `lua-language-server --check` against Neovim 0.13 LuaCATS metadata. No problems found.
+- `make typecheck` — `lua-language-server --check` against Neovim 0.13 LuaCATS metadata. No problems found. `lua-language-server` must be on `PATH` (installed via Mason at `~/.local/share/nvim/mason/packages/lua-language-server/libexec/bin/`).
+- `make format-check` — 8 files within 120 columns.
 - `file` / `sips` on generated PNG fixtures — valid 48×24 and 8×4 PNGs.
 
-Not performed:
+Not performed by the agent:
 
-- No image was visually rendered. The shell has no TTY and `nvim_list_uis()` contains no UI with `stdout_tty`, so `vim.ui.img._supported()` returned `false` in every agent-run process.
-- No scrolling, resizing, split or multi-window visual test was executed.
+- No image was visually rendered by the agent shell: it has no TTY and `nvim_list_uis()` contains no UI with `stdout_tty`, so `vim.ui.img._supported()` returned `false` in every agent-run process. Visual confirmation came from the operator in direct Ghostty (see §1 and `docs/phase0-results.jsonl`).
+- All visual checks were performed by the operator; the agent shell has no graphics-capable UI. Final verdicts for all 16 cases are recorded in `docs/phase0-results.jsonl`.
 - No Mermaid CLI rendering test was executed.
 
 ---
@@ -68,16 +69,15 @@ Not performed:
 
 ## 5. Required before Phase 1
 
-1. ~~Anchored scroll, off-screen hide/recreate, extmark tracking, splits and resize~~ — operator-confirmed pass.
-2. Run Tier 3 in `docs/phase0_MANUAL.md`: concealment, virtual-line spacing, byte replacement and window/buffer cleanup.
-3. Record verdicts in `docs/phase0-results.jsonl`.
-4. Then Phase 1 may start, with a documented "outside tmux only" limitation and a non-blocking `EINVAL` quirk in Neovim's capability query.
-3. If no image appears directly in Ghostty, `vim.ui.img` is not viable on this machine. Do not start Phase 1. Choose between Kitty Unicode placeholders via the display adapter (text-based, works through tmux), a documented outside-tmux-only requirement, or stopping. Options that change the presentation architecture require explicit approval.
+1. ~~Anchored scroll, off-screen hide/recreate, extmark tracking, splits and resize~~ — operator-confirmed pass (a split coordinate double-count was found and fixed before T3.5 passed).
+2. ~~Run all Tier 1/Tier 2/Tier 3 cases in `docs/phase0_MANUAL.md`~~ — all 16 cases passed.
+3. ~~Record verdicts in `docs/phase0-results.jsonl`~~ — recorded; every case has a latest `pass` verdict.
+4. Phase 1 may start, with the documented "outside tmux only" limitation, the non-blocking `EINVAL` quirk in Neovim's capability query, and the ≥45-column requirement for T1.2's 40-cell fixture.
 
 ---
 
 ## 6. Known limitations of this report
 
-- The recommended layout strategy is derived from source and protocol semantics, not from observed visual output.
-- The environment's terminal is Ghostty behind tmux; results on Kitty, WezTerm, Konsole, iTerm2 or Warp are unknown.
+- The recommended layout strategy was derived from source and protocol semantics and is now visually validated on direct Ghostty; results on Kitty, WezTerm, Konsole, iTerm2 or Warp are unknown.
+- tmux blocks the protocol; the validated wizard runs were outside tmux in Ghostty.
 - `vim.ui.img` is experimental and may change in later Neovim versions; the adapter boundary is the mitigation.

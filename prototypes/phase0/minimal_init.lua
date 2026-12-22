@@ -59,6 +59,32 @@ local function make_demo_buffer()
   return buf
 end
 
+---Append wizard case notes below the demo content so the steps are visible
+---inside Neovim without shifting diagram line numbers. The notes are scratch
+---text in an unsaved buffer; rendering never writes to the buffer.
+---@param buf integer buffer handle
+---@param path string path to the per-case fixture written by the wizard
+---@return boolean ok whether the notes were appended
+local function append_case_notes(buf, path)
+  local file, err = io.open(path, 'r')
+  if not file then
+    vim.notify('phase0: cannot read case notes ' .. path .. ': ' .. tostring(err), vim.log.levels.WARN)
+    return false
+  end
+  local lines = {}
+  for line in file:lines() do
+    lines[#lines + 1] = line
+  end
+  file:close()
+  local start = api.nvim_buf_line_count(buf)
+  local inserted = { '', '--- Wizard case steps ---' }
+  for i, line in ipairs(lines) do
+    inserted[#inserted + 1] = line
+  end
+  api.nvim_buf_set_lines(buf, start, start, false, inserted)
+  return true
+end
+
 ---Print the result of the terminal graphics capability probe.
 ---@return nil
 local function report_support()
@@ -122,11 +148,40 @@ local function cursor_line()
   return api.nvim_win_get_cursor(0)[1]
 end
 
+---Write the requested coordinates, vim.ui.img opts, raw UI sequences and
+---terminal dimensions for a fixed placement. Used to distinguish a Neovim
+---coordinate bug from terminal-side placement behaviour.
+---@param id integer placement id
+---@param row integer requested row
+---@param col integer requested column
+---@param seqs table raw UI output captured around the placement
+---@return nil
+local function record_placement_diag(id, row, col, seqs)
+  local path = '/tmp/mermaid-phase0-placement.txt'
+  local file, err = io.open(path, 'w')
+  if not file then
+    vim.notify('phase0: cannot write placement diagnostics: ' .. tostring(err), vim.log.levels.WARN)
+    return
+  end
+  file:write('requested row=' .. tostring(row) .. ' col=' .. tostring(col) .. '\n')
+  file:write('columns=' .. tostring(vim.o.columns) .. ' lines=' .. tostring(vim.o.lines) .. '\n')
+  file:write('opts=' .. vim.inspect(probe.get(id)) .. '\n')
+  for i, seq in ipairs(seqs) do
+    file:write('seq[' .. i .. ']=' .. vim.inspect(seq) .. '\n')
+  end
+  file:close()
+  vim.notify('phase0: placement diagnostics written to ' .. path)
+end
+
 ---Display the large fixture at fixed absolute screen coordinates.
 ---@param row integer 1-indexed screen row
 ---@param col integer 1-indexed screen column
 ---@return integer id placement id
 local function show_fixed(row, col)
+  local own_capture = not probe.state.capture
+  if own_capture then
+    probe.capture_start()
+  end
   state.last_id = probe.show(large_png, {
     row = row,
     col = col,
@@ -134,6 +189,9 @@ local function show_fixed(row, col)
     height = 12,
     zindex = 50,
   })
+  if own_capture then
+    record_placement_diag(state.last_id, row, col, probe.capture_stop() or {})
+  end
   return state.last_id
 end
 
@@ -320,6 +378,39 @@ local function report_status()
   vim.notify(table.concat(lines, '\n'))
 end
 
+---Write window geometry and tracked image placements for diagnosing split
+---misalignment. Captures absolute screen coordinates computed from screenpos()
+---plus window positions while the split is still open.
+---@return nil
+local function report_window_diag()
+  local lines = {
+    'columns=' .. tostring(vim.o.columns) .. ' lines=' .. tostring(vim.o.lines),
+  }
+  for _, win in ipairs(api.nvim_list_wins()) do
+    local pos = api.nvim_win_get_position(win)
+    lines[#lines + 1] = string.format('win=%d pos=%s width=%d height=%d buf=%d',
+      win, vim.inspect(pos), api.nvim_win_get_width(win), api.nvim_win_get_height(win),
+      api.nvim_win_get_buf(win))
+  end
+  for token, meta in pairs(probe.state.images) do
+    local screen = meta.win and meta.lnum
+      and probe.screen_position(meta.win, meta.lnum, meta.col or 1) or nil
+    lines[#lines + 1] = string.format(
+      'token=%d win=%s lnum=%s col=%s hidden=%s screen=%s opts=%s',
+      token, tostring(meta.win), tostring(meta.lnum), tostring(meta.col),
+      tostring(meta.hidden), vim.inspect(screen), vim.inspect(probe.get(token)))
+  end
+  local path = '/tmp/mermaid-phase0-windows.txt'
+  local file, err = io.open(path, 'w')
+  if not file then
+    vim.notify('phase0: cannot write window diagnostics: ' .. tostring(err), vim.log.levels.WARN)
+    return
+  end
+  file:write(table.concat(lines, '\n'), '\n')
+  file:close()
+  vim.notify('phase0: window diagnostics written to ' .. path)
+end
+
 ---Register a user command with a fixed callback.
 ---@param name string command name without the Probe prefix
 ---@param description string help text
@@ -335,6 +426,12 @@ vim.opt.concealcursor = ''
 vim.opt.number = true
 vim.opt.relativenumber = false
 api.nvim_set_current_buf(make_demo_buffer())
+local case_file = vim.env.MERMAID_PHASE0_CASE_FILE
+if case_file and case_file ~= '' then
+  if append_case_notes(api.nvim_get_current_buf(), case_file) then
+    vim.notify('phase0: case steps appended below the diagrams (press G to read)')
+  end
+end
 
 command('Support', 'Check terminal graphics capability', function()
   report_support()
@@ -405,4 +502,7 @@ command('Dump', 'Dump captured escape sequences to a scratch buffer', function()
 end)
 command('Status', 'Print tracked images and options', function()
   report_status()
+end)
+command('WinDiag', 'Write window geometry and image placements to /tmp/mermaid-phase0-windows.txt', function()
+  report_window_diag()
 end)

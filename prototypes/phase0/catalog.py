@@ -56,21 +56,32 @@ class Case:
     commands: tuple[str, ...]
 
     def render(self) -> str:
-        """Render the case with numbered steps and repeatable commands.
+        """Render a complete, self-contained case block for the terminal and buffer.
+
+        Every command needed to reproduce the case in a fresh Neovim session is
+        included in order, matching the generated case buffers used by the
+        sibling strdl-nvim wizards.
 
         Returns:
-            A multiline string suitable for printing before and after launch.
+            Multiline case text with steps, expected check, full command
+            sequence, procedure reference and focused rerun command.
         """
         lines = [
             f"CASE {self.case_id} — {self.title}",
             f"Tier: {self.tier} (complexity {self.complexity})",
             f"Expected: {self.expected}",
             "",
-            "Steps:",
+            "Manual test sequence:",
         ]
         lines.extend(f"  {index}. {step}" for index, step in enumerate(self.steps, 1))
-        lines.extend(["", "Repeatable commands:"])
+        lines.extend(["", "Commands to run in this Neovim buffer:"])
         lines.extend(f"  {command}" for command in self.commands)
+        lines.extend([
+            "",
+            "Full procedure: docs/phase0_MANUAL.md",
+            "Return with :q when done, then record the verdict in the wizard.",
+            f"Rerun this case: python3 scripts/phase0_wizard.py --run --only {self.case_id}",
+        ])
         return "\n".join(lines)
 
     def write_fixture(self, directory: Path) -> Path:
@@ -84,17 +95,7 @@ class Case:
         """
         directory.mkdir(parents=True, exist_ok=True)
         path = directory / f"{self.case_id}.txt"
-        header = [
-            f"CASE {self.case_id} — {self.title}",
-            f"Tier: {self.tier} (complexity {self.complexity})",
-            f"Expected: {self.expected}",
-            "",
-            "Steps:",
-        ]
-        numbered = [f"  {index}. {step}" for index, step in enumerate(self.steps, 1)]
-        commands = ["", "Repeatable commands (Neovim):"]
-        commands.extend(f"  {command}" for command in self.commands)
-        path.write_text("\n".join(header + numbered + commands) + "\n", encoding="utf-8")
+        path.write_text(self.render() + "\n", encoding="utf-8")
         return path
 
 
@@ -122,10 +123,15 @@ CASES: tuple[Case, ...] = (
         title="PNG renders at a fixed screen position",
         steps=(
             "Launch a fresh Neovim with the prototype init file.",
-            "Run :ProbeShow 3 5.",
+            "Run :ProbeShow 3 5, then :ProbeStatus and :echo &columns.",
+            "Confirm the four-quadrant PNG with a white crosshair appears at "
+            "screen row 3, column 5, scaled to 40x12 cells.",
         ),
-        expected="A four-quadrant PNG with a white crosshair appears at screen row 3, column 5, scaled to 40x12 cells.",
-        commands=(":ProbeShow 3 5",),
+        expected=(
+            "A four-quadrant PNG with a white crosshair appears at screen row 3, column 5, "
+            "scaled to 40x12 cells; :ProbeStatus reports col=5."
+        ),
+        commands=(":ProbeShow 3 5", ":ProbeStatus", ":echo &columns"),
     ),
     Case(
         case_id="T1.3",
@@ -133,11 +139,11 @@ CASES: tuple[Case, ...] = (
         complexity=3,
         title="Tracked image status",
         steps=(
-            "After T1.2, run :ProbeStatus.",
-            "Confirm the reported options match the placement.",
+            "Run :ProbeShow 3 5 to create an image in this Neovim session.",
+            "Run :ProbeStatus and confirm the reported options match the placement.",
         ),
         expected="One tracked image with row=3, col=5, width=40, height=12, zindex=50.",
-        commands=(":ProbeStatus",),
+        commands=(":ProbeShow 3 5", ":ProbeStatus"),
     ),
     Case(
         case_id="T1.4",
@@ -145,11 +151,11 @@ CASES: tuple[Case, ...] = (
         complexity=4,
         title="Flicker-free repositioning",
         steps=(
-            "After T1.2, run :ProbeMove 10 20.",
-            "Watch for duplicates or a cursor jump.",
+            "Run :ProbeShow 3 5 to create an image in this Neovim session.",
+            "Run :ProbeMove 10 20 and watch for duplicates or a cursor jump.",
         ),
         expected="The image moves to row 10, column 20 without flicker or duplication.",
-        commands=(":ProbeMove 10 20",),
+        commands=(":ProbeShow 3 5", ":ProbeMove 10 20"),
     ),
     Case(
         case_id="T1.5",
@@ -157,11 +163,12 @@ CASES: tuple[Case, ...] = (
         complexity=5,
         title="Single image deletion",
         steps=(
+            "Run :ProbeShow 3 5 to create an image in this Neovim session.",
             "Run :ProbeDestroy, then :ProbeStatus.",
             "Run :ProbeDestroy a second time.",
         ),
         expected="The image disappears, the tracker is empty, and the second deletion produces no error.",
-        commands=(":ProbeDestroy", ":ProbeStatus"),
+        commands=(":ProbeShow 3 5", ":ProbeDestroy", ":ProbeStatus", ":ProbeDestroy"),
     ),
     Case(
         case_id="T2.1",
@@ -181,14 +188,14 @@ CASES: tuple[Case, ...] = (
         complexity=7,
         title="Scroll alignment and off-screen lifecycle",
         steps=(
-            "After T2.1, scroll with Ctrl-D and Ctrl-U.",
-            "Scroll until the source line leaves the screen, then scroll back.",
+            "On line 6, run :ProbeShowAt then :ProbeSync.",
+            "Scroll with Ctrl-D and Ctrl-U until the source line leaves the screen, then scroll back.",
         ),
         expected=(
             "The image follows the source line, disappears cleanly off-screen "
             "and reappears without a bottom-row ghost."
         ),
-        commands=("<C-d>", "<C-u>", "gg", "G"),
+        commands=("6G", ":ProbeShowAt", ":ProbeSync", "<C-d>", "<C-u>", "gg", "G"),
     ),
     Case(
         case_id="T2.2b",
@@ -196,11 +203,12 @@ CASES: tuple[Case, ...] = (
         complexity=8,
         title="Stable extmark anchor",
         steps=(
-            "After T2.1, insert several lines above the diagram while sync is active.",
+            "On line 6, run :ProbeShowAt then :ProbeSync.",
+            "Move to line 2 and insert several lines above the diagram while sync is active.",
             "Observe which document position the image follows.",
         ),
         expected="The image follows the diagram via its extmark anchor, not the original line number.",
-        commands=("O<text><Esc>",),
+        commands=("6G", ":ProbeShowAt", ":ProbeSync", "2G", "O<text><Esc>"),
     ),
     Case(
         case_id="T2.3",
@@ -208,11 +216,11 @@ CASES: tuple[Case, ...] = (
         complexity=9,
         title="Two windows showing the same buffer",
         steps=(
-            "Run :vsplit.",
-            "Run :ProbeShowAt in the new window.",
+            "On line 6, run :ProbeShowAt then :ProbeSync.",
+            "Run :vsplit, then :ProbeShowAt in the new window.",
         ),
         expected="Each window shows its own image at its own source line; neither leaks into the other window.",
-        commands=(":vsplit", ":ProbeShowAt"),
+        commands=("6G", ":ProbeShowAt", ":ProbeSync", ":vsplit", ":ProbeShowAt"),
     ),
     Case(
         case_id="T2.4",
@@ -220,11 +228,13 @@ CASES: tuple[Case, ...] = (
         complexity=10,
         title="Split resize",
         steps=(
-            "After T2.3, resize the split.",
-            "Compare both image positions with their source lines.",
+            "Set up two windows with anchored images as in T2.3.",
+            "Resize the split and compare both image positions with their source lines.",
         ),
         expected="Both images stay aligned; no detached duplicates appear.",
-        commands=(":vertical resize 60",),
+        commands=(
+            "6G", ":ProbeShowAt", ":ProbeSync", ":vsplit", ":ProbeShowAt", ":vertical resize 60",
+        ),
     ),
     Case(
         case_id="T2.5",
@@ -232,11 +242,11 @@ CASES: tuple[Case, ...] = (
         complexity=11,
         title="Terminal window resize",
         steps=(
-            "With an anchored image visible, resize the terminal window.",
-            "Check image alignment afterwards.",
+            "On line 6, run :ProbeShowAt then :ProbeSync.",
+            "Resize the terminal window and check image alignment afterwards.",
         ),
         expected="The image stays aligned and no cursor jump occurs.",
-        commands=(":ProbeSync",),
+        commands=("6G", ":ProbeShowAt", ":ProbeSync"),
     ),
     Case(
         case_id="T3.1",
@@ -260,11 +270,11 @@ CASES: tuple[Case, ...] = (
         complexity=13,
         title="Virtual-line space reservation",
         steps=(
-            "With an anchored image visible, run :ProbeVirtLines 12.",
-            "Inspect the text below the diagram.",
+            "On line 6, run :ProbeShowAt then :ProbeSync.",
+            "Run :ProbeVirtLines 12 and inspect the text below the diagram.",
         ),
         expected="Twelve blank rows appear and text below no longer overlaps the image.",
-        commands=(":ProbeVirtLines 12",),
+        commands=("6G", ":ProbeShowAt", ":ProbeSync", ":ProbeVirtLines 12"),
     ),
     Case(
         case_id="T3.3",
@@ -272,11 +282,11 @@ CASES: tuple[Case, ...] = (
         complexity=14,
         title="Image byte replacement",
         steps=(
-            "Show an anchored image, then run :ProbeReplace.",
-            "Look for a second image or a stale placement.",
+            "On line 6, run :ProbeShowAt then :ProbeSync.",
+            "Run :ProbeReplace and look for a second image or a stale placement.",
         ),
         expected="The 8x4 fixture replaces the 48x24 fixture at the same source line with no leftover image.",
-        commands=(":ProbeShowAt", ":ProbeReplace"),
+        commands=("6G", ":ProbeShowAt", ":ProbeSync", ":ProbeReplace"),
     ),
     Case(
         case_id="T3.4",
@@ -284,11 +294,12 @@ CASES: tuple[Case, ...] = (
         complexity=15,
         title="Destroy all and exit",
         steps=(
+            "On line 6, run :ProbeShowAt then :ProbeSync.",
             "Run :ProbeDestroyAll.",
             "Run :qa! and inspect the terminal after Neovim exits.",
         ),
         expected="All images disappear before exit and no image survives Neovim exit.",
-        commands=(":ProbeDestroyAll", ":qa!"),
+        commands=("6G", ":ProbeShowAt", ":ProbeSync", ":ProbeDestroyAll", ":qa!"),
     ),
     Case(
         case_id="T3.5",
@@ -296,12 +307,19 @@ CASES: tuple[Case, ...] = (
         complexity=16,
         title="Window close cleanup",
         steps=(
-            "Create two windows and show an anchored image in each.",
-            "Close one window with :q.",
+            "On line 6, run :ProbeShowAt then :ProbeSync.",
+            "Create a second window with :vsplit and run :ProbeShowAt there.",
+            "Run :ProbeWinDiag while both windows are open, then close one with :q.",
             "Check :ProbeStatus in the remaining window.",
         ),
-        expected="No orphaned placement remains in the closed window; the other image stays aligned.",
-        commands=(":vsplit", ":ProbeShowAt", ":ProbeSync", ":q", ":ProbeStatus"),
+        expected=(
+            "No orphaned placement remains in the closed window; the other image "
+            "stays aligned. Attach /tmp/mermaid-phase0-windows.txt if a placement is misplaced."
+        ),
+        commands=(
+            "6G", ":ProbeShowAt", ":ProbeSync", ":vsplit", ":ProbeShowAt",
+            ":ProbeWinDiag", ":q", ":ProbeStatus",
+        ),
     ),
 )
 
@@ -365,26 +383,29 @@ def append_result(path: Path, record: Mapping[str, object]) -> None:
         handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
-def recorded_case_ids(path: Path) -> set[str]:
-    """Read case ids that already have a verdict.
+def passed_case_ids(path: Path) -> set[str]:
+    """Read case ids whose latest recorded verdict is a pass.
+
+    Failed cases are omitted so ``--resume`` can retry them.
 
     Args:
         path: Results JSONL file; a missing file yields an empty set.
 
     Returns:
-        Set of recorded case ids.
+        Set of case ids already passed.
     """
     if not path.exists():
         return set()
-    ids: set[str] = set()
+    latest: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.strip():
             continue
         record = json.loads(line)
         case_id = record.get("case_id")
-        if isinstance(case_id, str):
-            ids.add(case_id)
-    return ids
+        status = record.get("status")
+        if isinstance(case_id, str) and isinstance(status, str):
+            latest[case_id] = status
+    return {case_id for case_id, status in latest.items() if status == "pass"}
 
 
 def select_cases(
@@ -397,20 +418,20 @@ def select_cases(
     Args:
         only: Explicit case ids; empty means all.
         tier: Tier name to restrict to; None means all tiers.
-        resume_path: Results file whose recorded ids are skipped.
+        resume_path: Results file whose passed ids are skipped.
 
     Returns:
         Cases in catalog order.
     """
     only_set = {item.strip() for item in only if item.strip()}
-    recorded = recorded_case_ids(resume_path) if resume_path else set()
+    passed = passed_case_ids(resume_path) if resume_path else set()
     selected: list[Case] = []
     for case in CASES:
         if only_set and case.case_id not in only_set:
             continue
         if tier and case.tier != tier:
             continue
-        if case.case_id in recorded:
+        if case.case_id in passed:
             continue
         selected.append(case)
     return tuple(selected)

@@ -161,7 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--resume",
         action="store_true",
-        help="skip cases already recorded in the results file",
+        help="skip cases already passed in the results file",
     )
     parser.add_argument(
         "--no-launch",
@@ -184,8 +184,15 @@ def print_catalog() -> None:
         print()
 
 
-def launch_neovim() -> int:
-    """Launch Neovim with the prototype init file.
+def launch_neovim(fixture: Path) -> int:
+    """Launch Neovim with the prototype init file and per-case steps.
+
+    The fixture path is passed through ``MERMAID_PHASE0_CASE_FILE`` so
+    ``minimal_init.lua`` appends the numbered steps, expected check and
+    repeatable commands below the demo Markdown content.
+
+    Args:
+        fixture: Per-case fixture file produced by ``Case.write_fixture``.
 
     Returns:
         Process exit status.
@@ -193,7 +200,9 @@ def launch_neovim() -> int:
     Raises:
         FileNotFoundError: when nvim is not installed.
     """
-    return subprocess.run(["nvim", "-u", str(INIT_FILE)], cwd=ROOT, check=False).returncode
+    env = os.environ.copy()
+    env["MERMAID_PHASE0_CASE_FILE"] = str(fixture)
+    return subprocess.run(["nvim", "-u", str(INIT_FILE)], cwd=ROOT, env=env, check=False).returncode
 
 
 def prompt_verdict(case: Case) -> tuple[str, str | None]:
@@ -311,7 +320,7 @@ def run_wizard(args: argparse.Namespace) -> int:
                     input("Press Enter to launch Neovim...")
                 except EOFError:
                     return 130
-                status = launch_neovim()
+                status = launch_neovim(fixture)
                 print(f"Neovim exited with status {status}.")
             print()
             print_case(case)

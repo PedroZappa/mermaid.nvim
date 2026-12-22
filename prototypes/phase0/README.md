@@ -7,10 +7,10 @@ Self-contained investigation harness. It is not plugin code and must not be impo
 | File | Purpose |
 |---|---|
 | `img_probe.lua` | The only module that calls `vim.ui.img`. Capability probe, image lifecycle, coordinate mapping, sync handlers, conceal/virt-line helpers and a UI-output capture helper. Every public function has LuaCATS annotations. |
-| `minimal_init.lua` | Interactive Neovim init file. Creates an unsaved Markdown buffer and registers `:Probe*` commands. |
+| `minimal_init.lua` | Interactive Neovim init file. Creates an unsaved Markdown buffer, appends wizard case steps when `MERMAID_PHASE0_CASE_FILE` is set, and registers `:Probe*` commands. |
 | `png_fixture.py` | Standard-library PNG generator (no dependency install). |
 | `fixtures/` | Generated PNGs: 48×24 and 8×4. |
-| `tests/headless_api_test.lua` | 42 deterministic checks with `nvim_ui_send` captured, not a visual test. |
+| `tests/headless_api_test.lua` | 56 deterministic checks with `nvim_ui_send` captured, not a visual test. |
 
 ## Quick start
 

@@ -196,10 +196,12 @@ end
 
 ---Map a buffer position to absolute terminal screen coordinates.
 ---
----screenpos() returns window-relative, 1-indexed cells (and zeroes when the
----position is off-screen); nvim_win_get_position() is 0-indexed. Their sum
----gives absolute terminal cells. Concealment is ignored by screenpos() and
----virtual-line offsets must be verified in a real terminal.
+---Verified on Neovim 0.13: screenpos() already returns absolute 1-indexed
+---screen cells, including the window's position in splits. Adding
+---nvim_win_get_position() double-counts the offset and pushes placements past
+---the right edge of the terminal. Zeroes mean the position is not visible.
+---Concealment is ignored by screenpos() and virtual-line offsets must be
+---verified in a real terminal.
 ---@param win? integer
 ---@param lnum? integer 1-indexed buffer line
 ---@param col? integer 1-indexed buffer byte column
@@ -214,8 +216,7 @@ function M.screen_position(win, lnum, col)
   if not sp or not sp.row or sp.row < 1 then
     return nil
   end
-  local win_pos = api.nvim_win_get_position(win)
-  return win_pos[1] + sp.row, win_pos[2] + sp.col
+  return sp.row, sp.col
 end
 
 ---Whether lnum is inside the window's visible area.
