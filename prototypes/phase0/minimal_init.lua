@@ -8,6 +8,7 @@
 local here = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':h')
 package.path = here .. '/?.lua;' .. package.path
 local probe = require('img_probe')
+local tmux = require('tmux_passthrough')
 
 local api = vim.api
 local large_png = here .. '/fixtures/phase0-48x24.png'
@@ -85,17 +86,30 @@ local function append_case_notes(buf, path)
   return true
 end
 
+---Run the appropriate capability probe for the active transport.
+---@param timeout integer milliseconds
+---@return boolean supported
+---@return string? msg
+local function probe_support(timeout)
+  if tmux.is_installed() then
+    return tmux.supported({ timeout = timeout })
+  end
+  return probe.supported({ timeout = timeout })
+end
+
 ---Print the result of the terminal graphics capability probe.
 ---@return nil
 local function report_support()
-  local supported, msg = probe.supported({ timeout = 1000 })
+  local supported, msg = probe_support(1000)
   if not supported then
-    vim.notify('vim.ui.img support: false — no terminal reply', vim.log.levels.WARN)
+    vim.notify('vim.ui.img support: false — ' .. tostring(msg or 'no terminal reply'), vim.log.levels.WARN)
   elseif msg then
-    vim.notify('vim.ui.img: protocol present, but Neovim capability query returned '
+    vim.notify('vim.ui.img: protocol present, but capability query returned '
       .. msg .. '. Visual test required.', vim.log.levels.WARN)
   else
-    vim.notify('vim.ui.img support: true', vim.log.levels.INFO)
+    local label = tmux.is_installed() and 'vim.ui.img support (tmux passthrough): true'
+      or 'vim.ui.img support: true'
+    vim.notify(label, vim.log.levels.INFO)
   end
 end
 
@@ -109,8 +123,13 @@ local function report_diagnostics()
   lines[#lines + 1] = 'TMUX=' .. tostring(vim.env.TMUX)
   lines[#lines + 1] = 'TERMINAL=' .. tostring(vim.env.TERMINAL)
 
-  local supported, msg = probe.supported({ timeout = 2000 })
+  local supported, msg = probe_support(2000)
   lines[#lines + 1] = 'supported=' .. tostring(supported) .. ' msg=' .. tostring(msg)
+  lines[#lines + 1] = 'tmux_passthrough=' .. tostring(tmux.is_installed())
+  if tmux.is_installed() then
+    local row_off, col_off = tmux.pane_offset()
+    lines[#lines + 1] = 'pane_offset=' .. tostring(row_off) .. ',' .. tostring(col_off)
+  end
 
   local uis = api.nvim_list_uis()
   lines[#lines + 1] = 'uis=' .. tostring(#uis)
@@ -140,6 +159,47 @@ local function report_diagnostics()
   file:write(table.concat(lines, '\n'), '\n')
   file:close()
   vim.notify('phase0: diagnostics written to ' .. path)
+end
+
+---Write tmux passthrough diagnostics: wrapper state, pane offsets and probe result.
+---@return nil
+local function report_tmux_diagnostics()
+  local supported, msg, raw_response
+  if tmux.is_installed() then
+    local query_id
+    raw_response, query_id = tmux.probe_reply({ timeout = 2000 })
+    local cap_ok, cap_msg = tmux.parse_capability_response(raw_response, query_id)
+    supported = true
+    if not cap_ok or cap_msg then
+      msg = 'capability reply unavailable through tmux ('
+        .. (cap_msg or raw_response) .. '); visual verification required'
+    end
+  else
+    supported, msg = probe_support(2000)
+  end
+  local row_off, col_off = tmux.pane_offset()
+  probe.row_offset, probe.col_offset = row_off, col_off
+  local lines = {
+    'TMUX=' .. tostring(vim.env.TMUX),
+    'TMUX_PANE=' .. tostring(vim.env.TMUX_PANE),
+    'installed=' .. tostring(tmux.is_installed()),
+    'row_offset=' .. tostring(row_off),
+    'col_offset=' .. tostring(col_off),
+    'probe.row_offset=' .. tostring(probe.row_offset),
+    'probe.col_offset=' .. tostring(probe.col_offset),
+    'columns=' .. tostring(vim.o.columns) .. ' lines=' .. tostring(vim.o.lines),
+    'supported=' .. tostring(supported) .. ' msg=' .. tostring(msg),
+    'raw_apc_response=' .. vim.inspect(raw_response),
+  }
+  local path = '/tmp/mermaid-phase0-tmux.txt'
+  local file, err = io.open(path, 'w')
+  if not file then
+    vim.notify('phase0: cannot write tmux diagnostics: ' .. tostring(err), vim.log.levels.WARN)
+    return
+  end
+  file:write(table.concat(lines, '\n'), '\n')
+  file:close()
+  vim.notify('phase0: tmux diagnostics written to ' .. path)
 end
 
 ---Return the buffer line under the cursor in the current window.
@@ -195,12 +255,51 @@ local function show_fixed(row, col)
   return state.last_id
 end
 
+---Write anchored placement geometry and emitted sequences for diagnosing
+---scroll/pane-offset misalignment (especially inside tmux passthrough).
+---@param id integer placement id
+---@param win integer window handle
+---@param lnum integer 1-indexed anchor line
+---@param seqs table captured UI output around show + move
+---@return nil
+local function record_anchor_diag(id, win, lnum, seqs)
+  local sp = vim.fn.screenpos(win, lnum, 1)
+  local computed_row, computed_col = probe.screen_position(win, lnum, 1)
+  local lines = {
+    'lnum=' .. tostring(lnum),
+    'screenpos=' .. vim.inspect(sp),
+    'row_offset=' .. tostring(probe.row_offset) .. ' col_offset=' .. tostring(probe.col_offset),
+    'computed=' .. vim.inspect({ computed_row, computed_col }),
+    'columns=' .. tostring(vim.o.columns) .. ' lines=' .. tostring(vim.o.lines),
+    'opts=' .. vim.inspect(probe.get(id)),
+  }
+  for i, seq in ipairs(seqs) do
+    lines[#lines + 1] = string.format('seq[%d]=%s', i, vim.inspect(seq))
+  end
+  local path = '/tmp/mermaid-phase0-anchor.txt'
+  local file, err = io.open(path, 'w')
+  if not file then
+    vim.notify('phase0: cannot write anchor diagnostics: ' .. tostring(err), vim.log.levels.WARN)
+    return
+  end
+  file:write(table.concat(lines, '\n'), '\n')
+  file:close()
+  vim.notify('phase0: anchor diagnostics written to ' .. path)
+end
+
 ---Display the large fixture anchored to the current buffer line.
 ---@return integer? id placement id, or nil when positioning failed
 local function show_anchored()
   local win = api.nvim_get_current_win()
   local buf = api.nvim_get_current_buf()
   local lnum = cursor_line()
+  local use_tmux_capture = tmux.is_installed() and not tmux.is_capturing()
+  local own_capture = not probe.state.capture and (not tmux.is_installed() or use_tmux_capture)
+  if use_tmux_capture then
+    tmux.capture_start()
+  elseif own_capture then
+    probe.capture_start()
+  end
   state.last_anchor = probe.create_anchor(buf, lnum)
   local id = probe.show(large_png, {
     buf = buf,
@@ -214,6 +313,11 @@ local function show_anchored()
   state.last_id = id
   if not probe.place_at_buffer(id, win, lnum, 1) then
     vim.notify('phase0: cursor line is not visible', vim.log.levels.WARN)
+  end
+  if use_tmux_capture then
+    record_anchor_diag(id, win, lnum, tmux.capture_stop() or {})
+  elseif own_capture then
+    record_anchor_diag(id, win, lnum, probe.capture_stop() or {})
   end
   return id
 end
@@ -339,10 +443,13 @@ local function reserve_space(count)
   return id
 end
 
----Dump captured UI escape sequences into a scratch buffer for inspection.
+---Write captured UI escape sequences to /tmp/mermaid-phase0-capture.txt.
+---The demo buffer stays current so screen-anchored images do not appear over a
+---replacement scratch buffer.
 ---@return nil
 local function dump_capture()
-  local sequences = probe.capture_stop()
+  local sequences = tmux.is_installed() and tmux.is_capturing()
+    and tmux.capture_stop() or probe.capture_stop()
   if not sequences then
     vim.notify('phase0: capture is not active', vim.log.levels.WARN)
     return
@@ -352,15 +459,14 @@ local function dump_capture()
     lines[#lines + 1] = string.format('%02d: %s', i, vim.inspect(sequence))
   end
   local path = '/tmp/mermaid-phase0-capture.txt'
-  local file = assert(io.open(path, 'w'))
+  local file, err = io.open(path, 'w')
+  if not file then
+    vim.notify('phase0: cannot write capture: ' .. tostring(err), vim.log.levels.WARN)
+    return
+  end
   file:write(table.concat(lines, '\n'), '\n')
   file:close()
-
-  local buf = api.nvim_create_buf(false, true)
-  api.nvim_buf_set_lines(buf, 0, -1, false, lines)
-  vim.bo[buf].filetype = 'text'
-  api.nvim_set_current_buf(buf)
-  vim.notify('phase0: capture written to ' .. path)
+  vim.notify('phase0: ' .. #lines .. ' capture sequences written to ' .. path)
 end
 
 ---Print tracked image ids and their current options.
@@ -418,6 +524,13 @@ end
 ---@return nil
 local function command(name, description, callback)
   api.nvim_create_user_command('Probe' .. name, callback, { desc = description, nargs = '*' })
+end
+
+local tmux_ok, tmux_reason = tmux.install()
+if tmux_ok then
+  probe.row_offset, probe.col_offset = tmux.pane_offset()
+elseif vim.env.TMUX then
+  vim.notify('phase0: tmux passthrough unavailable — ' .. tostring(tmux_reason), vim.log.levels.WARN)
 end
 
 report_support()
@@ -489,13 +602,21 @@ end)
 command('VirtLines', 'Add blank virtual lines after the cursor (arg: count)', function(args)
   reserve_space(tonumber(args.args) or 3)
 end)
-command('Capture', 'Start recording raw nvim_ui_send output', function()
-  probe.capture_start()
-  vim.notify('phase0: capture started; run :ProbeDump to inspect')
+command('Capture', 'Start recording actual nvim_ui_send output', function()
+  if tmux.is_installed() then
+    tmux.capture_start()
+  else
+    probe.capture_start()
+  end
+  vim.notify('phase0: capture started; run :ProbeDump to write the file')
 end)
-command('CaptureStop', 'Stop recording raw nvim_ui_send output', function()
-  probe.capture_stop()
-  vim.notify('phase0: capture stopped')
+command('CaptureStop', 'Stop recording nvim_ui_send output', function()
+  if tmux.is_installed() then
+    tmux.capture_stop()
+  else
+    probe.capture_stop()
+  end
+  vim.notify('phase0: capture stopped (discarded; use :ProbeDump to keep it)')
 end)
 command('Dump', 'Dump captured escape sequences to a scratch buffer', function()
   dump_capture()
@@ -505,4 +626,7 @@ command('Status', 'Print tracked images and options', function()
 end)
 command('WinDiag', 'Write window geometry and image placements to /tmp/mermaid-phase0-windows.txt', function()
   report_window_diag()
+end)
+command('TmuxDiag', 'Write tmux passthrough diagnostics to /tmp/mermaid-phase0-tmux.txt', function()
+  report_tmux_diagnostics()
 end)

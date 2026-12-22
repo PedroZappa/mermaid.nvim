@@ -6,8 +6,19 @@
 # calls are checked against the installed version instead of treated as any.
 set -eu
 
-if ! command -v lua-language-server >/dev/null 2>&1; then
-  echo 'typecheck: lua-language-server is required but not in PATH' >&2
+luals=$(command -v lua-language-server 2>/dev/null || true)
+if [ -z "$luals" ]; then
+  for candidate in \
+    "$HOME/.local/share/nvim/mason/packages/lua-language-server/libexec/bin/lua-language-server" \
+    "$HOME/.local/share/nvim/mason/bin/lua-language-server"; do
+    if [ -x "$candidate" ]; then
+      luals=$candidate
+      break
+    fi
+  done
+fi
+if [ -z "$luals" ]; then
+  echo 'typecheck: lua-language-server is required (in PATH or installed via Mason)' >&2
   exit 1
 fi
 if ! command -v nvim >/dev/null 2>&1; then
@@ -40,4 +51,4 @@ cat >"$config" <<EOF
 EOF
 
 cd "$repo"
-lua-language-server --check="$repo" --check_format=pretty --configpath="$config" --checklevel=Warning
+"$luals" --check="$repo" --check_format=pretty --configpath="$config" --checklevel=Warning

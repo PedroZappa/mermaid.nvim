@@ -312,6 +312,114 @@ expect('split window diagnostics record both windows and placements',
   and win_text:find('screen=', 1, true) ~= nil,
   win_text)
 
+-- tmux DCS passthrough transport checks (deterministic, no real tmux required).
+local tmux = require('tmux_passthrough')
+local raw = '\027[3;5H\027_Ga=p,i=1\027\\'
+expect('tmux wrapper doubles ESC and frames with tmux;',
+  tmux.wrap(raw) == '\027Ptmux;\027\027[3;5H\027\027_Ga=p,i=1\027\027\\\027\\',
+  vim.inspect(tmux.wrap(raw)))
+expect('tmux version gate requires >= 3.3',
+  tmux.version_supports_passthrough('tmux 3.3a\n')
+  and not tmux.version_supports_passthrough('tmux 3.2\n')
+  and not tmux.version_supports_passthrough('invalid\n'))
+expect('allow-passthrough gate accepts on and all',
+  tmux.allow_passthrough('on\n') and tmux.allow_passthrough('all\n')
+  and not tmux.allow_passthrough('off\n'))
+local off_left, off_top = tmux.parse_pane_position('5 2\n')
+expect('pane position parser reads left and top', off_left == 5 and off_top == 2)
+expect('selective wrapper only wraps Kitty APC sends',
+  tmux.wrap_if_needed('\027[3;5H') == '\027[3;5H'
+  and vim.startswith(tmux.wrap_if_needed('\027[3;5H\027_Ga=p\027\\'), '\027Ptmux;')
+  and tmux.wrap_if_needed(tmux.wrap('\027_Ga=p\027\\')) == tmux.wrap('\027_Ga=p\027\\'))
+local cap_ok, cap_msg = tmux.parse_capability_response('\027_Gi=4242;OK', 4242)
+local cap_err, cap_err_msg = tmux.parse_capability_response('\027_Gi=99;EINVAL: invalid data', 99)
+expect('capability reply parser matches query id and status',
+  cap_ok == true and cap_msg == nil
+  and cap_err == true and cap_err_msg == 'EINVAL: invalid data'
+  and tmux.parse_capability_response('\027_Gi=7;OK', 42) == false)
+
+probe.row_offset, probe.col_offset = 2, 3
+local off_row, off_col = with_screenpos(4, 3, function()
+  return probe.screen_position(0, 3, 2)
+end)
+probe.row_offset, probe.col_offset = 0, 0
+expect('transport pane offsets shift screenpos coordinates',
+  off_row == 6 and off_col == 6,
+  string.format('row=%s col=%s', tostring(off_row), tostring(off_col)))
+
+local saved_enabled = tmux.enabled
+local saved_send = api.nvim_ui_send
+local sent = {}
+---@diagnostic disable-next-line: duplicate-set-field
+tmux.enabled = function()
+  return true, nil
+end
+---@diagnostic disable-next-line: duplicate-set-field
+api.nvim_ui_send = function(content)
+  sent[#sent + 1] = content
+end
+local installed = tmux.install()
+tmux.capture_start()
+local cap_supported, cap_note = tmux.supported()
+expect('tmux support uses passthrough enablement without APC reply',
+  installed == true and cap_supported == true
+  and cap_note ~= nil
+  and cap_note:find('visual verification required', 1, true) ~= nil,
+  tostring(cap_note))
+local wrap_seqs = capture(function()
+  return img.set(bytes, { row = 3, col = 5, width = 10, height = 4 })
+end)
+local tmux_captured = tmux.capture_stop() or {}
+local uninstalled = tmux.uninstall()
+api.nvim_ui_send = saved_send
+tmux.enabled = saved_enabled
+expect('tmux capture records post-wrap sends',
+  #tmux_captured >= 2
+  and vim.startswith(tmux_captured[1], '\027Ptmux;')
+  and tmux_captured[2]:find('\027\027[3;5H', 1, true) ~= nil,
+  vim.inspect(tmux_captured))
+local wrapped_placement = nil
+for _, content in ipairs(sent) do
+  if content:find('\027\027[3;5H', 1, true) then
+    wrapped_placement = content
+  end
+end
+expect('tmux transport wraps vim.ui.img output in DCS passthrough',
+  installed == true and uninstalled == true and #wrap_seqs >= 2
+  and wrapped_placement ~= nil
+  and vim.startswith(wrapped_placement, '\027Ptmux;'),
+  vim.inspect(sent))
+expect('tmux transport restores nvim_ui_send on uninstall',
+  api.nvim_ui_send == saved_send and #sent > 0
+  and vim.startswith(sent[1], '\027Ptmux;'),
+  vim.inspect(sent))
+
+local capture_buf = api.nvim_get_current_buf()
+vim.cmd('ProbeCapture')
+vim.cmd('ProbeShow 3 5')
+vim.cmd('ProbeDump')
+local capture_file = assert(io.open('/tmp/mermaid-phase0-capture.txt', 'r'))
+local capture_text = capture_file:read('*a')
+capture_file:close()
+os.remove('/tmp/mermaid-phase0-capture.txt')
+expect('ProbeDump writes capture file without switching buffer',
+  api.nvim_get_current_buf() == capture_buf
+  and capture_text:find('01: ', 1, true) ~= nil,
+  capture_text)
+
+local anchor_path = '/tmp/mermaid-phase0-anchor.txt'
+api.nvim_win_set_cursor(api.nvim_get_current_win(), { 6, 0 })
+vim.cmd('ProbeShowAt')
+local anchor_file = assert(io.open(anchor_path, 'r'))
+local anchor_text = anchor_file:read('*a')
+anchor_file:close()
+os.remove(anchor_path)
+expect('ProbeShowAt writes anchor geometry diagnostics',
+  anchor_text:find('lnum=6', 1, true) ~= nil
+  and anchor_text:find('screenpos=', 1, true) ~= nil
+  and anchor_text:find('computed=', 1, true) ~= nil,
+  anchor_text)
+
 img.del(math.huge)
 print(string.format('\nPhase 0 headless checks: %d passed, %d failed, %d total', checks - failures, failures, checks))
 if failures > 0 then

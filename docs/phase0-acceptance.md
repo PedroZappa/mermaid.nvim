@@ -16,7 +16,7 @@ Result:
 
 - **Blocking API limitation:** none found. The API can transmit, place, reposition without retransmission, delete and detect terminal support.
 - **Reliable inline placement demonstrated:** yes, by operator report in direct Ghostty. An anchored image follows its source line, disappears cleanly off-screen and reappears on scroll-back, follows an extmark when lines are inserted above, and stays aligned across splits and resize. Fixed PNG rendering was also confirmed. Recorded in `docs/phase0-results.jsonl`.
-- tmux blocks the protocol and Ghostty rejects Neovim's empty-payload capability query with `EINVAL`; neither prevents real image transmission outside tmux.
+- Bare `vim.ui.img` sequences are blocked by tmux, and Ghostty rejects Neovim's empty-payload capability query with `EINVAL`; the DCS passthrough transport resolves fixed placements inside tmux (TM1.1–TM1.4 passed), while anchored tmux cases remain under assessment.
 
 The SPEC §14 exit criterion is therefore met. The remaining work is the Tier 3 visual checks required by the mandatory investigation list, not a feasibility blocker.
 
@@ -27,7 +27,7 @@ The SPEC §14 exit criterion is therefore met. The remaining work is the Tier 3 
 | Deliverable | Location | Status |
 |---|---|---|
 | Minimal reproducible prototype | `prototypes/phase0/img_probe.lua`, `minimal_init.lua`, `png_fixture.py` | Complete |
-| Deterministic API test suite | `prototypes/phase0/tests/headless_api_test.lua` | Complete, 56/56 passing |
+| Deterministic API test suite | `prototypes/phase0/tests/headless_api_test.lua` | Complete, 69/69 passing |
 | Typecheck gate | `scripts/typecheck.sh`, `Makefile` | Complete, no diagnostics |
 | Engineering investigation report | `docs/phase0-investigation.md` | Complete |
 | Recommended layout strategy | `docs/phase0-investigation.md` §7 | Complete |
@@ -42,9 +42,9 @@ No plugin modules were created under `lua/`. No Mermaid CLI integration was impl
 
 Commands run from the repository root:
 
-- `make test` — generated PNG fixtures and ran all 56 headless checks. All passed.
+- `make test` — generated PNG fixtures and ran all 69 headless checks. All passed.
   - Verified: API shape, emitted escape sequences, opts copy semantics, in-place repositioning, deletion commands, id validation, coordinate arithmetic with stubbed `screenpos()`, extmark concealment and virtual lines without buffer modification.
-- `make typecheck` — `lua-language-server --check` against Neovim 0.13 LuaCATS metadata. No problems found. `lua-language-server` must be on `PATH` (installed via Mason at `~/.local/share/nvim/mason/packages/lua-language-server/libexec/bin/`).
+- `make typecheck` — `lua-language-server --check` against Neovim 0.13 LuaCATS metadata. No problems found. `scripts/typecheck.sh` finds `lua-language-server` on `PATH` or in the standard Mason install location, so `make check` enforces it automatically.
 - `make format-check` — 8 files within 120 columns.
 - `file` / `sips` on generated PNG fixtures — valid 48×24 and 8×4 PNGs.
 
@@ -72,12 +72,12 @@ Not performed by the agent:
 1. ~~Anchored scroll, off-screen hide/recreate, extmark tracking, splits and resize~~ — operator-confirmed pass (a split coordinate double-count was found and fixed before T3.5 passed).
 2. ~~Run all Tier 1/Tier 2/Tier 3 cases in `docs/phase0_MANUAL.md`~~ — all 16 cases passed.
 3. ~~Record verdicts in `docs/phase0-results.jsonl`~~ — recorded; every case has a latest `pass` verdict.
-4. Phase 1 may start, with the documented "outside tmux only" limitation, the non-blocking `EINVAL` quirk in Neovim's capability query, and the ≥45-column requirement for T1.2's 40-cell fixture.
+4. Phase 1 may start, with the documented non-blocking `EINVAL` quirk in Neovim's capability query, the ≥45-column requirement for T1.2's 40-cell fixture, and the tmux DCS passthrough anchored-case assessment tracked in `docs/phase0_tmux_MANUAL.md`.
 
 ---
 
 ## 6. Known limitations of this report
 
 - The recommended layout strategy was derived from source and protocol semantics and is now visually validated on direct Ghostty; results on Kitty, WezTerm, Konsole, iTerm2 or Warp are unknown.
-- tmux blocks the protocol; the validated wizard runs were outside tmux in Ghostty.
+- The 16 native wizard cases passed outside tmux in Ghostty; inside tmux, DCS passthrough baseline cases TM1.1–TM1.4 passed while anchored cases are still under assessment (`docs/phase0-tmux-results.jsonl`).
 - `vim.ui.img` is experimental and may change in later Neovim versions; the adapter boundary is the mitigation.

@@ -60,6 +60,12 @@ wizard: ## Run the interactive Phase 0 wizard
 test-wizard: ## Check wizard catalog structure without launching Neovim
 	PYTHONPATH=prototypes/phase0 python3 -m unittest discover -s prototypes/phase0/tests -p 'test_phase0_wizard.py'
 
+tmux-wizard: ## Run the interactive tmux passthrough wizard
+	python3 scripts/tmux_wizard.py --run
+
+test-tmux-wizard: ## Check tmux wizard catalog structure without launching Neovim
+	PYTHONPATH=prototypes/phase0 python3 -m unittest discover -s prototypes/phase0/tests -p 'test_tmux_wizard.py'
+
 ##@ Help
 
 help: ## Display this help page
@@ -70,4 +76,4 @@ help: ## Display this help page
 		/^##@/ { \
 			printf "\n%s\n", substr($$0, 5) }' $(MAKEFILE_LIST)
 
-.PHONY: fixtures test typecheck format-check check verify wizard test-wizard help
+.PHONY: fixtures test typecheck format-check check verify wizard test-wizard tmux-wizard test-tmux-wizard help

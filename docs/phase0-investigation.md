@@ -12,7 +12,7 @@
 
 `vim.ui.img` can display a PNG, reposition it without retransmitting bytes, and delete it. It has **no concept of buffers or windows**: every placement is an absolute terminal cell coordinate. Inline behaviour must therefore be produced by a display adapter that maps buffer positions to screen cells and re-places images on scroll, resize and window changes.
 
-No blocking API limitation was found. The remaining risk is visual: terminal-side behaviour with tmux, scroll redraw strategy, virtual-line spacing and cleanup must be confirmed by a person in a graphics-capable terminal. Phase 1 should not start until that check is done.
+No blocking API limitation was found. Direct-Ghostty visual checks all passed (16/16). Inside tmux, the DCS passthrough baseline (TM1.1–TM1.4) also passed; anchored/scroll/split behaviour is still being assessed via the opt-in tmux wizard (`docs/phase0_tmux_MANUAL.md`).
 
 ---
 
@@ -91,14 +91,14 @@ Verified in a real headless `:vsplit` (80 columns, left window at `{0, 41}`: `sc
 | Virtual-line layout | `virt_lines` extmark created/removed; buffer unchanged | `[TEST]` for extmarks, `[UNVERIFIED]` visually |
 | Replacement / cleanup | Reposition is flicker-free; byte replacement needs delete + new `set`; `VimLeavePre` deletes all | `[SRC][TEST]` |
 
-Headless checks: **56 passed, 0 failed** (`make test`). Typechecking: **no diagnostics** (`make typecheck`).
+Headless checks: **69 passed, 0 failed** (`make test`). Typechecking: **no diagnostics** (`make typecheck`).
 
 ---
 
 ## 6. Limitations and risks
 
 1. **Visual confirmation is operator-supplied, not agent-executed.** The agent shell has no TTY. The operator confirmed in direct Ghostty that fixed PNG rendering, anchored scroll, off-screen hide/recreate, extmark anchoring, splits and resize all behave correctly. Tier 3 concealment, virtual-line, replacement and cleanup checks remain visually unverified.
-2. **tmux blocks the protocol (verified 2026-12-21).** An interactive run inside tmux reported `:ProbeSupport` = false and no image. `:ProbeDiag` reported `TERM_PROGRAM=tmux`, `TMUX` set, `stdout_tty=true`, `raw_apc_response=NO_RESPONSE`. The UI was healthy; tmux consumed the raw APC query. `allow-passthrough on` is insufficient because `vim.ui.img` does not wrap sequences in tmux's DCS passthrough format (corroborated by Kitty documentation).
+2. **tmux requires DCS passthrough wrapping (verified blocker 2026-12-21; transport added 2026-12-22; baseline verified, anchored cases under assessment).** An interactive run inside tmux reported `:ProbeSupport` = false and no image; `:ProbeDiag` showed `TERM_PROGRAM=tmux`, `TMUX` set, `stdout_tty=true`, `raw_apc_response=NO_RESPONSE`. `allow-passthrough on` alone is insufficient because `vim.ui.img` emits raw APC/CSI sequences. `prototypes/phase0/tmux_passthrough.lua` now wraps `nvim_ui_send` sends containing `\027_G` in `ESC P tmux; <ESC-doubled payload> ESC \` (including `VimLeavePre` delete-all), adds the pane offset (`-t $TMUX_PANE`, `#{pane_left}` / `#{pane_top}` plus a `pane-border-status=top` shift) to `screenpos()`, and treats passthrough enablement as the capability signal because tmux 3.8a swallows/mangles APC replies — matching `../STRUDEL/strdl-nvim/lua/strdl/visual/native_img.lua`. Deterministic checks verify framing, gating, offsets and capability handling. Inside tmux, baseline cases TM1.1–TM1.4 passed visually (fixed PNG, DCS framing, delete/cleanup); anchored placement TM2.1 failed with the image at the top of the buffer and is under investigation with new anchor diagnostics. `[SRC][TEST][VISUAL]` baseline · `[UNVERIFIED]` anchored
 3. **Direct Ghostty answers, but rejects Neovim's query (verified 2026-12-21).** Outside tmux, `:ProbeDiag` reported `TERM_PROGRAM=ghostty`, `TMUX=nil`, `stdout_tty=true`, `supported=true`, `msg="EINVAL: invalid data"`, `raw_apc_response="\27_Gi=4242;EINVAL: invalid data"`. Ghostty 1.4.0 therefore implements the protocol; it rejects Neovim 0.13's capability query because that query sends no payload while defaulting to RGBA (`f=32`). The Kitty spec's own query example uses `s=1,v=1,f=24,t=d` with the 4-character payload `AAAA`. This is a Neovim/Ghostty compatibility quirk, not absence of graphics support, and it does not affect real PNG transmission. `vim.ui.img._supported()` returning `true` with a non-nil error message must not be treated as a clean capability result.
 4. **Delete granularity.** Only `d=i` (soft, keeps data) and `d=A` (deletes every terminal image) are exposed. Repeated render/edit cycles may leave terminal-side pixel data until quota eviction. `[SRC]`
 5. **No window/buffer identity in the API.** Cleanup on `WinClosed`, `BufWipeout` and buffer reload is entirely the plugin's responsibility.
@@ -131,7 +131,7 @@ This strategy was validated by all 16 Phase 0 wizard cases in direct Ghostty (`d
 
 ## 8. Unresolved questions for the operator
 
-- ~~Does a PNG render?~~ Yes, in direct Ghostty; no through tmux.
+- ~~Does a PNG render?~~ Yes, in direct Ghostty and inside tmux with DCS passthrough (TM1.2 passed); no with bare `vim.ui.img` sequences through tmux.
 - ~~Does the anchored image follow its source line under scroll?~~ Yes.
 - ~~Does it disappear cleanly off-screen and reappear on scroll-back?~~ Yes.
 - ~~Does resizing a window detach or misplace the image?~~ No.

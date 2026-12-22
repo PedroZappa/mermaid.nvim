@@ -6,7 +6,7 @@ All 16 cases have recorded passes in `phase0-results.jsonl` from direct Ghostty;
 
 ## Wizard
 
-An optional wizard drives these cases, prints each case before and after launching Neovim, and appends the same JSONL verdicts described below. Each launched Neovim also includes that case's numbered steps, expected check, **complete command sequence** (including all setup commands for a fresh session), procedure reference and focused rerun command at the bottom of its demo buffer, below the diagrams so line numbers and window geometry stay unchanged. Press `G` to read them, run the commands in order, then `:q` and record the verdict. It is never part of `make check` or CI.
+An optional wizard drives these cases, prints each case before and after launching Neovim, and appends the same JSONL verdicts described below. For tmux passthrough assessment, use the separate opt-in wizard in `docs/phase0_tmux_MANUAL.md`. Each launched Neovim also includes that case's numbered steps, expected check, **complete command sequence** (including all setup commands for a fresh session), procedure reference and focused rerun command at the bottom of its demo buffer, below the diagrams so line numbers and window geometry stay unchanged. Press `G` to read them, run the commands in order, then `:q` and record the verdict. It is never part of `make check` or CI.
 
 ```sh
 make wizard                                  # interactive, launches Neovim per case
@@ -22,13 +22,13 @@ Flags: `--run`, `--list`, `--only`, `--tier`, `--resume`, `--no-launch`, `--resu
 
 ## Known environment blocker
 
-Operator runs inside tmux returned `:ProbeSupport` = false and no image, with `raw_apc_response=NO_RESPONSE`: tmux consumed the graphics query. Outside tmux, Ghostty answered but with `EINVAL: invalid data` because Neovim 0.13's capability query has no payload. This EINVAL does not block real image transmission. Before running the tiered cases, confirm `TERM_PROGRAM` is not `tmux` and `TMUX` is empty, then run `:ProbeShow 3 5` and verify visually that an image appears. Ignore the EINVAL warning from `:ProbeSupport`.
+Raw `vim.ui.img` sequences are consumed by tmux; `prototypes/phase0/tmux_passthrough.lua` now wraps `nvim_ui_send` output in tmux DCS passthrough when `TMUX` is set, tmux ≥3.3 and `allow-passthrough` is `on`/`all`, and adds the pane offset to `screenpos()` coordinates. Run `:ProbeTmuxDiag` first inside tmux: it writes `/tmp/mermaid-phase0-tmux.txt` with wrapper state, pane offsets and the wrapped capability probe result. If `installed=true` and `supported=true`, the wizard cases can be run inside tmux; baseline cases TM1.1–TM1.4 passed there, and anchored cases are assessed separately in `docs/phase0_tmux_MANUAL.md`. Outside tmux, Ghostty answers Neovim 0.13's empty-payload query with `EINVAL: invalid data`; this does not block real image transmission. Ignore the EINVAL warning from `:ProbeSupport`.
 
 ## Prerequisites
 
 - Neovim 0.13+ with `vim.ui.img`.
 - A graphics-capable terminal: Kitty, Ghostty, WezTerm, Konsole, iTerm2 or Warp, at least 45 columns wide for T1.2 (`col=5` + `width=40`). Narrower Ghostty windows were observed clamping the placement to column 0.
-- Inside tmux: tmux 3.3+ with `allow-passthrough on` is required, but passthrough behaviour must still be tested.
+- Inside tmux: tmux 3.3+ with `allow-passthrough on` (or `all`) is required; verify with `:ProbeTmuxDiag` before running cases.
 - From the repository root, generate fixtures: `make fixtures`.
 - Launch: `nvim -u prototypes/phase0/minimal_init.lua`.
 

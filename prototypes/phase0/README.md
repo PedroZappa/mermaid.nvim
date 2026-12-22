@@ -7,10 +7,11 @@ Self-contained investigation harness. It is not plugin code and must not be impo
 | File | Purpose |
 |---|---|
 | `img_probe.lua` | The only module that calls `vim.ui.img`. Capability probe, image lifecycle, coordinate mapping, sync handlers, conceal/virt-line helpers and a UI-output capture helper. Every public function has LuaCATS annotations. |
+| `tmux_passthrough.lua` | Transport adapter that wraps `nvim_ui_send` in tmux DCS passthrough when available, probes graphics support through the wrapper and computes pane origin offsets. |
 | `minimal_init.lua` | Interactive Neovim init file. Creates an unsaved Markdown buffer, appends wizard case steps when `MERMAID_PHASE0_CASE_FILE` is set, and registers `:Probe*` commands. |
 | `png_fixture.py` | Standard-library PNG generator (no dependency install). |
 | `fixtures/` | Generated PNGs: 48×24 and 8×4. |
-| `tests/headless_api_test.lua` | 56 deterministic checks with `nvim_ui_send` captured, not a visual test. |
+| `tests/headless_api_test.lua` | 69 deterministic checks with `nvim_ui_send` captured, not a visual test. |
 
 ## Quick start
 
@@ -47,16 +48,21 @@ For the full experiment sequence, follow `docs/phase0_MANUAL.md`.
 | `:ProbeSync` | Toggle scroll, resize and window lifecycle handlers |
 | `:ProbeConceal` | Detect the Mermaid fence at the cursor and conceal exactly that block with an extmark |
 | `:ProbeVirtLines [count]` | Reserve vertical space with `virt_lines` |
-| `:ProbeCapture` / `:ProbeCaptureStop` / `:ProbeDump` | Record and inspect raw escape sequences |
+| `:ProbeCapture` / `:ProbeCaptureStop` / `:ProbeDump` | Record actual sent escape sequences (post-tmux wrapping); `:ProbeDump` writes `/tmp/mermaid-phase0-capture.txt` without switching buffers |
+| `:ProbeTmuxDiag` | Write tmux passthrough state, pane offsets and capability probe result to `/tmp/mermaid-phase0-tmux.txt` |
 
 ## Typechecking
 
-`make typecheck` runs `lua-language-server --check` with the installed Neovim runtime's LuaCATS metadata injected dynamically by `scripts/typecheck.sh`. Typechecking is a required gate alongside `make test`.
+`make typecheck` runs `lua-language-server --check` with the installed Neovim runtime's LuaCATS metadata injected dynamically by `scripts/typecheck.sh`. It finds `lua-language-server` on `PATH` or in the standard Mason install directory, and is enforced by `make check` alongside `make test` and `make format-check`.
 
-## Manual wizard (opt-in)
+## Manual wizards (opt-in)
 
-`make wizard` runs `scripts/phase0_wizard.py`, which drives the cases in `docs/phase0_MANUAL.md` without being part of `make check` or CI. The pure case catalog is `prototypes/phase0/catalog.py`, verified by `make test-wizard`. Wizard colors are enabled on a TTY unless `NO_COLOR` is set, and can be forced with `FORCE_COLOR=1`.
+`make wizard` runs `scripts/phase0_wizard.py`, which drives the cases in `docs/phase0_MANUAL.md` without being part of `make check` or CI. Its pure catalog is `prototypes/phase0/catalog.py`, verified by `make test-wizard`.
+
+`make tmux-wizard` runs `scripts/tmux_wizard.py` for tmux passthrough assessment (see `docs/phase0_tmux_MANUAL.md`), writing verdicts to `docs/phase0-tmux-results.jsonl`. Its pure catalog is `prototypes/phase0/tmux_catalog.py`, verified by `make test-tmux-wizard`. Neither wizard nor its launch path is part of `make check` or CI.
+
+Wizard colors are enabled on a TTY unless `NO_COLOR` is set, and can be forced with `FORCE_COLOR=1`.
 
 ## Important limitation
 
-The headless suite mocks UI output. It proves API semantics and emitted escape sequences; it does **not** prove that a terminal renders the image, that scrolling keeps it aligned, or that virtual lines reserve space. Those require the opt-in manual procedure in `docs/phase0_MANUAL.md`.
+The headless suite mocks UI output. It proves API semantics and emitted escape sequences; it does **not** prove that a terminal renders the image, that scrolling keeps it aligned, or that virtual lines reserve space. Those require the opt-in manual procedures in `docs/phase0_MANUAL.md` and `docs/phase0_tmux_MANUAL.md`. Native direct-Ghostty cases all passed; inside tmux, baseline cases TM1.1–TM1.4 passed while anchored placement (TM2.1) is still under assessment.
