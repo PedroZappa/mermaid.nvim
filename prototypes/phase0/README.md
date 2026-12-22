@@ -65,4 +65,4 @@ Wizard colors are enabled on a TTY unless `NO_COLOR` is set, and can be forced w
 
 ## Important limitation
 
-The headless suite mocks UI output. It proves API semantics and emitted escape sequences; it does **not** prove that a terminal renders the image, that scrolling keeps it aligned, or that virtual lines reserve space. Those require the opt-in manual procedures in `docs/phase0_MANUAL.md` and `docs/phase0_tmux_MANUAL.md`. Native direct-Ghostty cases all passed; inside tmux, baseline cases TM1.1–TM1.4 passed while anchored placement (TM2.1) is still under assessment.
+The headless suite mocks UI output. It proves API semantics and emitted escape sequences; it does **not** prove that a terminal renders the image, that scrolling keeps it aligned, or that virtual lines reserve space. Those require the opt-in manual procedures in `docs/phase0_MANUAL.md` and `docs/phase0_tmux_MANUAL.md`. Native direct-Ghostty cases (16/16) and tmux DCS passthrough assessment cases (11/11) all passed on Ghostty.

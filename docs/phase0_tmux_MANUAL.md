@@ -2,6 +2,8 @@
 
 Opt-in only. This is not part of `make check`, `make verify` or CI. It exists because mocked and headless tests cannot prove that tmux forwards Kitty graphics to the outer terminal or that pane offsets align.
 
+All 11 cases have recorded passes in `docs/phase0-tmux-results.jsonl` on Ghostty + tmux 3.8a; this procedure remains available for regression checks and other tmux/terminal combinations.
+
 ## Wizard
 
 The opt-in wizard drives 11 escalating cases, prints each case before and after launching Neovim, embeds its numbered steps and complete command sequence at the bottom of the demo buffer, and appends JSONL verdicts to `docs/phase0-tmux-results.jsonl` (separate from the native-terminal log).
@@ -83,7 +85,7 @@ The tables summarize each check; run the complete command sequence printed by th
 | `installed=false` | No `stdout_tty`, `$TMUX` unset, tmux <3.3, or `allow-passthrough` off | Check `:ProbeTmuxDiag`, `tmux show-options -gv allow-passthrough`, and run outside headless Neovim |
 | No image, but `installed=true` | Outer terminal lacks Kitty graphics, or DCS wrapper not active | Attach `/tmp/mermaid-phase0-tmux.txt` and `/tmp/mermaid-phase0-capture.txt`; confirm Ghostty outside tmux |
 | Image shifted right/left | `col_offset` wrong for pane layout | Check `TMUX_PANE`, `#{pane_left}` and `/tmp/mermaid-phase0-tmux.txt`; compare with `strdl-nvim`'s `tmux_offset()` |
-| Image at top of buffer after `:ProbeShowAt` | Initial `(1,1)` placement not moved by the anchored update, or wrong computed row | Attach `/tmp/mermaid-phase0-anchor.txt` and `/tmp/mermaid-phase0-windows.txt`; compare `computed` against `screenpos` + offsets and the move sequence |
+| Image at top of buffer after `:ProbeShowAt` | Initial `(1,1)` placement not moved by the anchored update, or wrong computed row (transient failure seen once in TM2.1, resolved after anchor diagnostics and a fresh session) | Restart Neovim, clear stale placements with `:lua vim.ui.img.del(math.huge)`, and attach `/tmp/mermaid-phase0-anchor.txt` and `/tmp/mermaid-phase0-windows.txt` if it recurs |
 | Image shifted up/down | `pane-border-status` shift or top status line | Check `pane_top` and `pane-border-status`; `:ProbeTmuxDiag` refreshes offsets |
 | Stale image from earlier session | Terminal-side pixels not freed by soft delete | Run `:lua vim.ui.img.del(math.huge)` or restart the tmux pane |
 

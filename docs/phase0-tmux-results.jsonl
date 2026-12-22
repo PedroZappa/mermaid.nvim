@@ -4,3 +4,10 @@
 {"version": 1, "timestamp": "2026-12-22T10:43:53.902385Z", "case_id": "TM1.3", "status": "pass", "title": "DCS passthrough framing", "tier": "baseline"}
 {"version": 1, "timestamp": "2026-12-22T10:47:01.255341Z", "case_id": "TM1.4", "status": "pass", "title": "Delete and clear all images", "tier": "baseline"}
 {"version": 1, "timestamp": "2026-12-22T10:50:41.344654Z", "case_id": "TM2.1", "status": "fail", "title": "Buffer-anchored placement inside tmux", "tier": "layout", "note": "the image is rendering at the top of the buffer"}
+{"version": 1, "timestamp": "2026-12-22T11:22:15.793387Z", "case_id": "TM2.1", "status": "pass", "title": "Buffer-anchored placement inside tmux", "tier": "layout"}
+{"version": 1, "timestamp": "2026-12-22T11:22:46.039491Z", "case_id": "TM2.2", "status": "pass", "title": "Scroll alignment and off-screen lifecycle", "tier": "layout"}
+{"version": 1, "timestamp": "2026-12-22T11:23:44.331590Z", "case_id": "TM2.3", "status": "pass", "title": "Two Neovim windows in one tmux pane", "tier": "layout"}
+{"version": 1, "timestamp": "2026-12-22T11:25:02.390490Z", "case_id": "TM2.4", "status": "pass", "title": "Pane offset after a tmux split", "tier": "layout"}
+{"version": 1, "timestamp": "2026-12-22T11:26:01.239447Z", "case_id": "TM3.1", "status": "pass", "title": "Concealment and virtual-line spacing", "tier": "stress"}
+{"version": 1, "timestamp": "2026-12-22T11:27:00.869719Z", "case_id": "TM3.2", "status": "pass", "title": "Image byte replacement through passthrough", "tier": "stress"}
+{"version": 1, "timestamp": "2026-12-22T11:27:30.301664Z", "case_id": "TM3.3", "status": "pass", "title": "Destroy all and exit cleanly", "tier": "stress"}

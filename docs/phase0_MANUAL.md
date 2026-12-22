@@ -22,7 +22,7 @@ Flags: `--run`, `--list`, `--only`, `--tier`, `--resume`, `--no-launch`, `--resu
 
 ## Known environment blocker
 
-Raw `vim.ui.img` sequences are consumed by tmux; `prototypes/phase0/tmux_passthrough.lua` now wraps `nvim_ui_send` output in tmux DCS passthrough when `TMUX` is set, tmux ≥3.3 and `allow-passthrough` is `on`/`all`, and adds the pane offset to `screenpos()` coordinates. Run `:ProbeTmuxDiag` first inside tmux: it writes `/tmp/mermaid-phase0-tmux.txt` with wrapper state, pane offsets and the wrapped capability probe result. If `installed=true` and `supported=true`, the wizard cases can be run inside tmux; baseline cases TM1.1–TM1.4 passed there, and anchored cases are assessed separately in `docs/phase0_tmux_MANUAL.md`. Outside tmux, Ghostty answers Neovim 0.13's empty-payload query with `EINVAL: invalid data`; this does not block real image transmission. Ignore the EINVAL warning from `:ProbeSupport`.
+Raw `vim.ui.img` sequences are consumed by tmux; `prototypes/phase0/tmux_passthrough.lua` now wraps `nvim_ui_send` output in tmux DCS passthrough when `TMUX` is set, tmux ≥3.3 and `allow-passthrough` is `on`/`all`, and adds the pane offset to `screenpos()` coordinates. Run `:ProbeTmuxDiag` first inside tmux: it writes `/tmp/mermaid-phase0-tmux.txt` with wrapper state, pane offsets and the wrapped capability probe result. If `installed=true` and `supported=true`, the wizard cases can be run inside tmux; all 11 tmux assessment cases passed there (`docs/phase0_tmux_MANUAL.md`, `docs/phase0-tmux-results.jsonl`). Outside tmux, Ghostty answers Neovim 0.13's empty-payload query with `EINVAL: invalid data`; this does not block real image transmission. Ignore the EINVAL warning from `:ProbeSupport`.
 
 ## Prerequisites
 

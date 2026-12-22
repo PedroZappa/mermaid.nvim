@@ -72,12 +72,12 @@ Not performed by the agent:
 1. ~~Anchored scroll, off-screen hide/recreate, extmark tracking, splits and resize~~ — operator-confirmed pass (a split coordinate double-count was found and fixed before T3.5 passed).
 2. ~~Run all Tier 1/Tier 2/Tier 3 cases in `docs/phase0_MANUAL.md`~~ — all 16 cases passed.
 3. ~~Record verdicts in `docs/phase0-results.jsonl`~~ — recorded; every case has a latest `pass` verdict.
-4. Phase 1 may start, with the documented non-blocking `EINVAL` quirk in Neovim's capability query, the ≥45-column requirement for T1.2's 40-cell fixture, and the tmux DCS passthrough anchored-case assessment tracked in `docs/phase0_tmux_MANUAL.md`.
+4. Phase 1 may start, with the documented non-blocking `EINVAL` quirk in Neovim's capability query, the ≥45-column requirement for T1.2's 40-cell fixture, and the tmux DCS passthrough transport (all 11 tmux assessment cases passed; `docs/phase0-tmux-results.jsonl`).
 
 ---
 
 ## 6. Known limitations of this report
 
-- The recommended layout strategy was derived from source and protocol semantics and is now visually validated on direct Ghostty; results on Kitty, WezTerm, Konsole, iTerm2 or Warp are unknown.
-- The 16 native wizard cases passed outside tmux in Ghostty; inside tmux, DCS passthrough baseline cases TM1.1–TM1.4 passed while anchored cases are still under assessment (`docs/phase0-tmux-results.jsonl`).
+- The recommended layout strategy was derived from source and protocol semantics and is now visually validated on direct Ghostty and inside tmux.
+- The 16 native wizard cases passed outside tmux in Ghostty, and all 11 tmux DCS passthrough cases passed inside tmux (`docs/phase0-tmux-results.jsonl`); results on Kitty, WezTerm, Konsole, iTerm2 or Warp are unknown.
 - `vim.ui.img` is experimental and may change in later Neovim versions; the adapter boundary is the mitigation.
